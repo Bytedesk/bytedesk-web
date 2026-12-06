@@ -198,7 +198,7 @@ export const zhCn = {
   },
   pages: {
     basicDemo: {
-      title: '微语基本设置',
+      title: '基本设置',
       intro: '通过下方按钮可以快速体验 Bytedesk Web SDK 的常见能力。',
       renderModeLabel: '渲染模式',
       modeFloating: '浮动弹窗',
@@ -246,7 +246,8 @@ export const zhCn = {
         'visitorProfile：是否显示访客资料按钮（1：显示，默认不显示）',
         'loadHistory：是否加载历史会话消息',
         'title：启用后传入自定义聊天标题',
-        'browse：传给页面的浏览上下文 JSON'
+        'browse：传给页面的浏览上下文 JSON',
+        'tags：工作组会话（t=1）的路由标签 UID 列表，逗号分隔，例如 tags=uid1,uid2；首次人工分配时按顺序尝试命中绑定客服，未命中回退路由模式'
       ],
       manualEncodeHint: '手动拼接 URL 时，建议对 nickname、avatar、title 和 browse JSON 使用 encodeURIComponent 编码。',
       fieldDocs: basicDemoFieldDocs
@@ -1086,7 +1087,8 @@ export const zhCn = {
       buttons: {
         audioMode: '🎙️ 切换为音频客服',
         videoMode: '📹 切换为视频客服',
-        switchAnonymousUser: '切换到匿名用户'
+        switchAnonymousUser: '切换到匿名用户',
+        deviceCheck: '🖥️ 打开设备检测页'
       },
       urlGuideTitle: 'URL + 参数说明',
       sampleUrlLabel: '当前配置生成的示例 URL',

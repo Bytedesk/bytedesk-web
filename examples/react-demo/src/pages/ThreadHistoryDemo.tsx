@@ -330,7 +330,7 @@ const ThreadHistoryDemo = ({ locale, themeMode, selectedChatProfile, selectedUse
         </Space>
       </Card>
 
-      <Card title={vanillaJsEmbedCodeCopy.title} style={{ marginTop: 16 }}>
+      <Card title={vanillaJsEmbedCodeCopy.title}>
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
             {vanillaJsEmbedCodeCopy.description}

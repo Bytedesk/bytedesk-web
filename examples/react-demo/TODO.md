@@ -1,5 +1,9 @@
 # TODO
 
+- [x] 减小 react-demo 中页面各个 card 组件的间距（PageContainer 默认间距 24px → 12px，并移除各页面 card 上叠加的 marginTop，与 visitorCat react-demo 保持一致）
+- [x] 减小 card 到上方导航之间的间距（PageContainer 内边距 24px → 12px → 8px）
+- [x] 减小 card 到底部 footer 之间的间距（PageContainer 底部内边距 12px → 8px）
+- [x] 进一步统一间距：card 间距、导航→card、card→footer 均为 8px，左右内边距保留 12px（PageContainer `size=8`, `padding: '8px 12px'`）
 - [x] 参考vipleveldemo中，给basicdemo、userinfodemo中参数增加：请对该参数值使用 encodeURIComponent 编码 说明
 - [x] 将访客小明、访客小红、访客小美，修改为 用户小明、用户小红、用户小美
 - [x] 参考 ThreadHistoryDemo 演示排版，在TicketDemo中增加 历史工单查看、工单提交、工单状态查看、工单详情查看、消息提醒 等查看按钮，在visitorTicket项目中增加相应页面组件，并添加相应路由。用于在BytedeskWeb中使用iframe签入查看。可以参考visitor项目中TicketDrawer

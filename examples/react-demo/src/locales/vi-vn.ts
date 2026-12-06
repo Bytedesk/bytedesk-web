@@ -248,7 +248,8 @@ export const viVn = {
         'visitorProfile: co hien nut ho so khach truy cap hay khong (1: hien, mac dinh an)',
         'loadHistory: co tai lich su hoi thoai truoc do hay khong',
         'title: tieu de chat tuy chinh khi bat',
-        'browse: JSON ngu canh browse truyen vao trang'
+        'browse: JSON ngu canh browse truyen vao trang',
+        'tags: danh sach UID the dinh tuyen cho hoi thoai nhom (t=1), ngan cach bang dau phay, vd. tags=uid1,uid2; thu theo thu tu khi phan cong nguoi dau tien, neu khong trung thi quay lai che do dinh tuyen'
       ],
       manualEncodeHint: 'Khi tu ghep URL, hay dung encodeURIComponent cho nickname, avatar, title va gia tri JSON cua browse.',
       fieldDocs: basicDemoFieldDocs
@@ -794,7 +795,8 @@ export const viVn = {
       buttons: {
         audioMode: '🎙️ Chuyen sang nhan vien audio',
         videoMode: '📹 Chuyen sang nhan vien video',
-        switchAnonymousUser: 'Chuyen sang nguoi dung an danh'
+        switchAnonymousUser: 'Chuyen sang nguoi dung an danh',
+        deviceCheck: '🖥️ Mo kiem tra thiet bi'
       },
       urlGuideTitle: 'Tham chieu URL + tham so',
       sampleUrlLabel: 'URL mau cho cau hinh hien tai',

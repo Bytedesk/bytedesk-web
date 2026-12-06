@@ -6,13 +6,13 @@ interface PageContainerProps {
   size?: SpaceProps['size'];
 }
 
-const PageContainer = ({ children, style, size = 'large' }: PropsWithChildren<PageContainerProps>) => (
+const PageContainer = ({ children, style, size = 8 }: PropsWithChildren<PageContainerProps>) => (
   <Space
     orientation="vertical"
     size={size}
     style={{
       width: '100%',
-      padding: 24,
+      padding: '8px 12px',
       boxSizing: 'border-box',
       ...style
     }}

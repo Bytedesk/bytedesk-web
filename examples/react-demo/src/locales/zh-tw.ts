@@ -248,7 +248,8 @@ export const zhTw = {
         'visitorProfile：是否顯示訪客資料按鈕（1：顯示，預設不顯示）',
         'loadHistory：是否載入歷史會話訊息',
         'title：啟用後傳入自訂聊天標題',
-        'browse：傳給頁面的瀏覽上下文 JSON'
+        'browse：傳給頁面的瀏覽上下文 JSON',
+        'tags：工作群組會話（t=1）的路由標籤 UID 清單，逗號分隔，例如 tags=uid1,uid2；首次人工分配時按順序嘗試命中綁定客服，未命中回退路由模式'
       ],
       manualEncodeHint: '手動拼接 URL 時，建議對 nickname、avatar、title 與 browse JSON 使用 encodeURIComponent 編碼。',
       fieldDocs: basicDemoFieldDocs
@@ -822,7 +823,8 @@ export const zhTw = {
       buttons: {
         audioMode: '🎙️ 切換為音訊客服',
         videoMode: '📹 切換為視訊客服',
-        switchAnonymousUser: '切換為匿名使用者'
+        switchAnonymousUser: '切換為匿名使用者',
+        deviceCheck: '🖥️ 開啟設備檢測頁'
       },
       urlGuideTitle: 'URL + 參數說明',
       sampleUrlLabel: '目前設定產生的示例 URL',

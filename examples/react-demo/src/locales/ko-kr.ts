@@ -617,7 +617,8 @@ export const koKr = {
         ...en.pages.webrtcDemo.buttons,
         audioMode: '🎙️ 음성 상담으로 전환',
         videoMode: '📹 영상 상담으로 전환',
-        switchAnonymousUser: '익명 사용자로 전환'
+        switchAnonymousUser: '익명 사용자로 전환',
+        deviceCheck: '🖥️ 기기 점검 열기'
       },
       urlGuideTitle: 'URL + 파라미터 안내',
       sampleUrlLabel: '현재 설정 기반 샘플 URL',

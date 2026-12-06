@@ -43,6 +43,8 @@ export const POST_MESSAGE_WINDOW_DRAG_END = "WINDOW_DRAG_END";
 export const POST_MESSAGE_AUTO_SEND_TEXT = "AUTO_SEND_TEXT";
 // 切换显示模式：floating（弹窗） <-> inline（嵌入页面右侧）
 export const POST_MESSAGE_TOGGLE_VIEW_MODE = "TOGGLE_VIEW_MODE";
+// 显示模式已切换：SDK 宿主通知 iframe 当前模式已变化（原地切换，不重载），iframe 据此更新 ChatHeader 图标/拖动开关
+export const POST_MESSAGE_VIEW_MODE_CHANGED = "VIEW_MODE_CHANGED";
 // URL 参数：当前显示模式，供 iframe 内 ChatHeader 渲染对应切换按钮
 export const URL_PARAM_VIEW_MODE = "viewMode";
 // URL 参数：是否显示“切换显示模式”按钮（默认显示，传 0/false 隐藏）

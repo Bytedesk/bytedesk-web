@@ -686,7 +686,8 @@ export const esEs = {
       buttons: {
         audioMode: '🎙️ Cambiar a agente de audio',
         videoMode: '📹 Cambiar a agente de video',
-        switchAnonymousUser: 'Cambiar a usuario anonimo'
+        switchAnonymousUser: 'Cambiar a usuario anonimo',
+        deviceCheck: '🖥️ Abrir comprobacion de dispositivos'
       },
       urlGuideTitle: 'Referencia de URL + parametros',
       sampleUrlLabel: 'URL de ejemplo para la configuracion actual',

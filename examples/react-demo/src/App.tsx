@@ -20,6 +20,12 @@ import packageJson from '../package.json';
 // import FlightBookingDemo from './pages/FlightBookingDemo';
 // @ts-ignore
 import type { Language, Theme as BytedeskTheme } from '@bytedesk/web/types';
+import {
+  getConfigProperties,
+  setFavicon,
+  updateDocumentTitle,
+  type ServerConfigProperties
+} from './utils/serverConfig';
 import { getLocaleMessages, type LocaleMessages } from './locales';
 import { isDevDemo } from './utils/env';
 import { DEMO_ANONYMOUS_AVATAR_TEXT, DEMO_ANONYMOUS_KEY, DEMO_USER_PRESETS, type DemoUserKey, type DemoUserMenuKey, type DemoUserProfile } from './types/demo-user';
@@ -291,12 +297,64 @@ function ThemedRouterApp() {
 
   const messages = useMemo(() => getLocaleMessages(locale as Language), [locale]);
 
+  // 从服务器加载配置（标题/logo等），参考admin/visitor的 getConfig 实现
+  const [serverConfig, setServerConfig] = useState<ServerConfigProperties | null>(null);
+  const defaultPageTitle = DEMO_PAGE_TITLES[locale] || DEMO_PAGE_TITLES['zh-cn'];
+
   useEffect(() => {
     if (!isBrowser) {
       return;
     }
-    document.title = DEMO_PAGE_TITLES[locale] || DEMO_PAGE_TITLES['zh-cn'];
-  }, [locale]);
+
+    let cancelled = false;
+
+    const handleConfigUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<{ config: ServerConfigProperties }>).detail;
+      if (!cancelled && detail?.config) {
+        setServerConfig(detail.config);
+      }
+    };
+
+    // 优先读缓存，后台拉取最新配置后通过 config-updated 事件刷新
+    getConfigProperties()
+      .then((config) => {
+        if (!cancelled && config) {
+          setServerConfig(config);
+        }
+      })
+      .catch((error) => {
+        console.error('Error loading config:', error);
+      });
+
+    window.addEventListener('config-updated', handleConfigUpdate);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('config-updated', handleConfigUpdate);
+    };
+  }, []);
+
+  // 应用服务器配置到浏览器tab标题/favicon；未启用或加载失败时回退默认标题（随语言切换）
+  useEffect(() => {
+    if (!isBrowser) {
+      return;
+    }
+
+    const custom = serverConfig?.custom;
+    if (custom?.enabled) {
+      const faviconUrl = (custom.favicon || custom.logo || '').trim();
+      if (faviconUrl.startsWith('http://') || faviconUrl.startsWith('https://')) {
+        setFavicon(faviconUrl);
+      }
+
+      if (custom.name && custom.name.length > 0) {
+        updateDocumentTitle(custom.name);
+        return;
+      }
+    }
+
+    updateDocumentTitle(defaultPageTitle);
+  }, [serverConfig, defaultPageTitle]);
 
   const languageOptions = useMemo(() => (
     LANGUAGE_LIST.map((code) => ({

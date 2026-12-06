@@ -24,12 +24,12 @@ export default defineConfig({
   build: {
     lib: {
       entry: {
-        index: resolve(__dirname, 'src/main.ts'),
-        react: resolve(__dirname, 'src/adapters/react.tsx'),
-        vue: resolve(__dirname, 'src/adapters/vue.ts'),
-        svelte: resolve(__dirname, 'src/adapters/svelte.ts'),
-        angular: resolve(__dirname, 'src/adapters/angular.ts'),
-        nextjs: resolve(__dirname, 'src/adapters/nextjs.tsx')
+        index: resolve(import.meta.dirname, 'src/main.ts'),
+        react: resolve(import.meta.dirname, 'src/adapters/react.tsx'),
+        vue: resolve(import.meta.dirname, 'src/adapters/vue.ts'),
+        svelte: resolve(import.meta.dirname, 'src/adapters/svelte.ts'),
+        angular: resolve(import.meta.dirname, 'src/adapters/angular.ts'),
+        nextjs: resolve(import.meta.dirname, 'src/adapters/nextjs.tsx')
       },
       formats: ['es']
     },
@@ -58,7 +58,7 @@ export default defineConfig({
   ],
   resolve: {
     alias: {
-      '@bytedesk/web': resolve(__dirname, 'src')
+      '@bytedesk/web': resolve(import.meta.dirname, 'src')
     }
   }
 }); 

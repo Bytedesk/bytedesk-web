@@ -32,6 +32,7 @@ import {
   POST_MESSAGE_WINDOW_DRAG_END,
   POST_MESSAGE_AUTO_SEND_TEXT,
   POST_MESSAGE_TOGGLE_VIEW_MODE,
+  POST_MESSAGE_VIEW_MODE_CHANGED,
   URL_PARAM_VIEW_MODE,
   URL_PARAM_TOGGLE_VIEW_MODE_BUTTON,
 } from "../utils/constants";
@@ -40,6 +41,7 @@ import { logBizMessageCallbackDebug } from "../utils/bizMessageCallbackDebug";
 import { getLocaleMessages } from "../locales";
 import logger, { setGlobalConfig } from "../utils/logger";
 import { serializeBrowseConfig } from "./browseUrl";
+import { normalizeRoutingTags, ROUTING_TAGS_URL_PARAM } from "./routingTags";
 
 interface SetConfigOptions {
   replaceChatConfig?: boolean;
@@ -54,6 +56,8 @@ export default class BytedeskWeb {
   private resizeHandler: (() => void) | null = null;
   private resizeDebounceTimer: number | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private messageHandler: ((event: MessageEvent) => void) | null = null;
+  private windowTransitionHandler: ((event: TransitionEvent) => void) | null = null;
   private unreadBadgeMode: "hidden" | "dot" | "count" = "hidden";
   private unreadBadgeCount: number = 0;
   private bubble: HTMLElement | null = null;
@@ -648,7 +652,10 @@ export default class BytedeskWeb {
       Object.assign(this.window.style, {
         left: "0",
         right: "auto",
+        // 清除内联 fixed-right 原地切换后可能残留的 top / min-height
+        top: "auto",
         bottom: "0",
+        minHeight: "",
         width: "100%",
         height: "100vh",
         borderTopLeftRadius: "12px",
@@ -677,11 +684,18 @@ export default class BytedeskWeb {
       height: `${height}px`,
       left: this.config.placement === "bottom-left" ? `${this.config.marginSide}px` : "auto",
       right: this.config.placement === "bottom-right" ? `${this.config.marginSide}px` : "auto",
+      // 从内联 fixed-right（top: 0; min-height: 100vh）原地切回弹窗时，需清除这两项残留，
+      // 否则窗口会被钉在视口顶部并撑满整个高度
+      top: "auto",
       bottom: `${this.config.marginBottom}px`,
+      minHeight: "",
       borderRadius: "12px",
+      boxShadow: "0 4px 24px rgba(0, 0, 0, 0.15)",
       boxSizing: "border-box",
       paddingTop: "",
       paddingBottom: "",
+      // 从内联（zIndex 默认 1000）原地切回弹窗时，避免层级残留导致被宿主元素遮挡
+      zIndex: "10000",
     });
   }
 
@@ -691,8 +705,50 @@ export default class BytedeskWeb {
     }
     const iframe = this.window.querySelector("iframe") as HTMLIFrameElement | null;
     if (iframe) {
-      iframe.src = this.generateChatUrl();
+      const nextUrl = this.generateChatUrl();
+      if (this.isSameChatUrl(iframe.src, nextUrl)) {
+        return;
+      }
+      iframe.src = nextUrl;
     }
+  }
+
+  /**
+   * 比较聊天 iframe 的两个地址是否"等价"，等价则不应重新赋值 iframe.src
+   *（即使值完全相同，赋值也会触发页面重载；宿主重渲染时常会传入内容相同但引用不同的
+   * chatConfig/theme 等对象）。
+   *
+   * 比较时会剔除仅影响展示、不影响页面内容的参数：
+   * - viewMode / draggable：只决定 ChatHeader 的切换按钮图标与拖动开关，原地切换显示模式时
+   *   已通过 postMessage(VIEW_MODE_CHANGED)（同源时还会 replaceState）同步到 iframe 内部，
+   *   因此这两项变化不需要重载页面；否则切换显示模式会被宿主随后的 setConfig 重新刷新。
+   * - tab 等其它参数保留比较（切换页签确实需要导航）。
+   *
+   * iframe.src 返回浏览器规范化后的绝对地址，而 generateChatUrl 可能返回相对路径，
+   * 需统一为绝对地址再比较。
+   */
+  private isSameChatUrl(current: string, next: string): boolean {
+    const viewOnlyParams = new Set([URL_PARAM_VIEW_MODE, "draggable"]);
+    const normalize = (value: string): string | null => {
+      try {
+        const url = new URL(value, window.location.href);
+        // 按 key 排序后重建 query，消除参数顺序差异（replaceState 与 generateChatUrl 的顺序可能不同）
+        viewOnlyParams.forEach((key) => url.searchParams.delete(key));
+        url.searchParams.sort();
+        url.hash = "";
+        return url.toString();
+      } catch {
+        return null;
+      }
+    };
+
+    const currentNormalized = normalize(current);
+    const nextNormalized = normalize(next);
+    if (currentNormalized === null || nextNormalized === null) {
+      // 无法解析时退回严格相等比较，避免误判为"相同"而漏掉必要的刷新
+      return current === next;
+    }
+    return currentNormalized === nextNormalized;
   }
 
   public setTheme(themeConfig: Partial<NonNullable<BytedeskConfig["theme"]>>) {
@@ -729,7 +785,9 @@ export default class BytedeskWeb {
       (this.bubbleContainer && document.body.contains(this.bubbleContainer)) ||
       (this.inviteDialog && document.body.contains(this.inviteDialog))
     );
-    if (hasFloatingUi) {
+    // 显示模式变化时由 setViewMode 统一处理浮动 UI 的增删与窗口重排（原地切换，复用 iframe，不重载）
+    const viewModeChanged = previousConfig.mode !== this.config.mode;
+    if (hasFloatingUi && !viewModeChanged) {
       this.refreshFloatingUi();
     }
 
@@ -737,7 +795,7 @@ export default class BytedeskWeb {
       this.showMinimizedBar();
     }
 
-    if (this.window && this.isElementAttached(this.window) && nextConfig.tabsConfig) {
+    if (this.window && this.isElementAttached(this.window) && nextConfig.tabsConfig && !viewModeChanged) {
       const wasVisible = this.window.style.display !== "none";
       this.detachElement(this.window);
       this.window = null;
@@ -748,6 +806,18 @@ export default class BytedeskWeb {
           recreatedWindow.style.display = "block";
         }
       }
+    }
+
+    if (viewModeChanged && this.window && this.isElementAttached(this.window)) {
+      // 注意：此时 this.config.mode 已经是新值，需把切换前的模式显式传给 setViewMode，
+      // 否则其“已是目标模式则早退”的守卫会误判为无需切换
+      const previousMode: "floating" | "inline" = previousConfig.mode === "inline" ? "inline" : "floating";
+      this.setViewMode(this.isInlineMode() ? "inline" : "floating", {
+        mode: previousMode,
+        inlineConfig: previousConfig.inlineConfig,
+      });
+      this.config.onConfigChange?.(this.config);
+      return;
     }
 
     if (this.window && this.isElementAttached(this.window)) {
@@ -2884,6 +2954,18 @@ export default class BytedeskWeb {
       else if (key === "loadHistory" && value === true) {
         params.append("loadHistory", "1");
       }
+      // 特殊处理 tags 参数（路由标签）：字符串或数组统一规范化后输出为单个 tags 参数
+      else if (key === ROUTING_TAGS_URL_PARAM) {
+        try {
+          const raw = Array.isArray(value) ? value.join(",") : String(value);
+          const tags = normalizeRoutingTags(raw);
+          if (tags.length > 0) {
+            params.append(ROUTING_TAGS_URL_PARAM, tags.join(","));
+          }
+        } catch (error) {
+          logger.error("Invalid routing tags parameter:", error);
+        }
+      }
       // 特殊处理 goodsInfo 和 orderInfo 参数
       else if (key === "goodsInfo" || key === "orderInfo") {
         try {
@@ -3026,7 +3108,8 @@ export default class BytedeskWeb {
   }
 
   private setupMessageListener() {
-    window.addEventListener("message", (event) => {
+    this.clearMessageListener();
+    this.messageHandler = (event: MessageEvent) => {
       switch (event.data.type) {
         case POST_MESSAGE_CLOSE_CHAT_WINDOW:
           this.hideChat();
@@ -3083,7 +3166,15 @@ export default class BytedeskWeb {
           this.handleToggleViewModeRequest();
           break;
       }
-    });
+    };
+    window.addEventListener("message", this.messageHandler);
+  }
+
+  private clearMessageListener() {
+    if (this.messageHandler) {
+      window.removeEventListener("message", this.messageHandler);
+      this.messageHandler = null;
+    }
   }
 
   // 处理从 iframe 返回的 localStorage 数据
@@ -3339,8 +3430,8 @@ export default class BytedeskWeb {
 
   /**
    * 处理 iframe 内 ChatHeader 的切换显示模式请求。
-   * 优先交给宿主回调（如 React/Vue 适配器通过 remount 切换，保证与宿主渲染状态一致）；
-   * 宿主未提供回调时（如纯 JS 嵌入），由 SDK 内部重建 UI。
+   * 默认由 SDK 原地切换（复用同一个 iframe，不重载聊天页面），再调用 onToggleViewMode 通知宿主；
+   * 宿主设置 handleViewModeSwitchInternally=false 且提供回调时，交由宿主接管。
    */
   private handleToggleViewModeRequest() {
     if (this.isDestroyed) {
@@ -3351,27 +3442,21 @@ export default class BytedeskWeb {
     const nextMode: "floating" | "inline" = this.isInlineMode() ? "floating" : "inline";
     logger.info(`handleToggleViewModeRequest: ${this.config.mode || "floating"} -> ${nextMode}`);
 
-    if (typeof this.config.onToggleViewMode === "function") {
-      // 交由宿主处理（宿主负责关闭右侧栏 / 打开弹窗，保证与宿主渲染状态一致）
+    const shouldHandleInternally = this.config.handleViewModeSwitchInternally !== false;
+    if (!shouldHandleInternally && typeof this.config.onToggleViewMode === "function") {
+      // 宿主接管：SDK 不自行切换，仅把目标模式交给回调（兼容旧的 destroy / remount 用法）
       this.config.onToggleViewMode(nextMode);
       return;
     }
 
-    // 纯 JS 嵌入：SDK 内部重建 UI
-    this.rebuildForViewMode(nextMode);
-    this.config.onConfigChange?.(this.config);
+    this.setViewMode(nextMode);
+    this.config.onToggleViewMode?.(nextMode);
   }
 
   /**
    * 切换显示模式：floating（弹窗） <-> inline（嵌入页面右侧）
    * 由 iframe 内 ChatHeader 按钮通过 postMessage 触发，也可由宿主直接调用。
-   * 切换后会以“当前对话可见”为目标重建 UI：
-   *   - floating -> inline：销毁浮窗 UI，在内联容器重建并展示聊天窗口
-   *   - inline -> floating：销毁内联窗口，重建浮窗 UI 并直接打开聊天窗口
-   *
-   * 注意：此方法始终走 SDK 内部重建。若宿主需要接管切换（例如 React 适配器
-   * 通过 key remount 切换），请在 config 中提供 onToggleViewMode 回调，
-   * iframe 按钮触发的请求会优先调用该回调。
+   * 默认原地切换：复用现有聊天窗口（含 iframe），只重排布局与浮动 UI，不销毁实例、不重载 iframe。
    */
   toggleViewMode() {
     if (this.isDestroyed) {
@@ -3382,7 +3467,7 @@ export default class BytedeskWeb {
     const nextMode: "floating" | "inline" = this.isInlineMode() ? "floating" : "inline";
     logger.info(`toggleViewMode: ${this.config.mode || "floating"} -> ${nextMode}`);
 
-    this.rebuildForViewMode(nextMode);
+    this.setViewMode(nextMode);
     this.config.onConfigChange?.(this.config);
   }
 
@@ -3393,7 +3478,7 @@ export default class BytedeskWeb {
     if (this.isDestroyed || this.isFloatingMode()) {
       return;
     }
-    this.rebuildForViewMode("floating");
+    this.setViewMode("floating");
     this.config.onConfigChange?.(this.config);
   }
 
@@ -3404,12 +3489,12 @@ export default class BytedeskWeb {
     if (this.isDestroyed || this.isInlineMode()) {
       return;
     }
-    this.rebuildForViewMode("inline");
+    this.setViewMode("inline");
     this.config.onConfigChange?.(this.config);
   }
 
   /**
-   * 应用指定显示模式（floating/inline），供宿主适配器在接管切换时调用。
+   * 应用指定显示模式（floating/inline），供宿主直接调用。
    * 与 toggleViewMode 不同，此方法接收显式 nextMode，而非自动取反当前模式。
    */
   applyViewMode(nextMode: "floating" | "inline") {
@@ -3417,13 +3502,128 @@ export default class BytedeskWeb {
       logger.warn("BytedeskWeb 已销毁，跳过切换显示模式");
       return;
     }
+    if (nextMode !== "floating" && nextMode !== "inline") {
+      logger.warn(`applyViewMode: 无效的显示模式 ${nextMode}`);
+      return;
+    }
     logger.info(`applyViewMode: ${this.config.mode || "floating"} -> ${nextMode}`);
-    this.rebuildForViewMode(nextMode);
+    this.setViewMode(nextMode);
     this.config.onConfigChange?.(this.config);
   }
 
-  private rebuildForViewMode(nextMode: "floating" | "inline") {
-    // 1. 清理现有 UI（浮窗 + 内联窗口 + 最小化条 + 悬浮预览），但不清除访客/配置
+  /**
+   * 显示模式切换的统一入口：满足条件时原地切换，否则降级为销毁重建（旧行为）。
+   */
+  private setViewMode(
+    nextMode: "floating" | "inline",
+    previous?: { mode: "floating" | "inline"; inlineConfig: BytedeskConfig["inlineConfig"] },
+  ) {
+    if (this.isDestroyed) {
+      logger.warn("BytedeskWeb 已销毁，跳过切换显示模式");
+      return;
+    }
+    // 调用方已提前更新 config.mode 时（如 setConfig），以显式传入的切换前状态为准
+    const currentMode: "floating" | "inline" = previous?.mode ?? (this.isInlineMode() ? "inline" : "floating");
+    const currentInlineConfig = previous ? previous.inlineConfig : this.config.inlineConfig;
+    if (nextMode === currentMode) {
+      return;
+    }
+
+    if (this.canSwitchViewModeInPlace(nextMode, currentMode, currentInlineConfig)) {
+      this.switchViewMode(nextMode);
+    } else {
+      this.rebuildForViewMode(nextMode);
+    }
+  }
+
+  /**
+   * 能否原地切换：窗口已挂载，且当前/目标都不是宿主容器内嵌模式
+   *（容器内嵌需要把 iframe 跨容器移动，仍然走重建）。
+   * currentInlineConfig 传切换前的 inlineConfig（setConfig 路径下 this.config 已是新值）。
+   */
+  private canSwitchViewModeInPlace(
+    nextMode: "floating" | "inline",
+    currentMode: "floating" | "inline",
+    currentInlineConfig: BytedeskConfig["inlineConfig"] = this.config.inlineConfig,
+  ): boolean {
+    if (!this.window || !this.isElementAttached(this.window)) {
+      return false;
+    }
+    const currentIsContainerInline = currentMode === "inline" && currentInlineConfig?.mode !== "fixed-right";
+    const nextIsContainerInline = nextMode === "inline" && this.config.inlineConfig?.mode === "container";
+    return !currentIsContainerInline && !nextIsContainerInline;
+  }
+
+  /**
+   * 原地切换显示模式：复用现有聊天窗口（含 iframe），只重排布局与浮动 UI。
+   * 不销毁实例、不重建 iframe，因此不会重新加载 visitor 聊天页面，也不会丢失对话上下文。
+   */
+  private switchViewMode(nextMode: "floating" | "inline") {
+    const win = this.window;
+    if (!win) {
+      return;
+    }
+
+    const fromRect = win.getBoundingClientRect();
+    const wasVisible = this.isVisible;
+    // 布局切换期间关闭窗口自身的 transition，避免残留的 transition: all 产生拖影
+    win.style.transition = "none";
+
+    // 1. 浮动 UI：按目标模式增删
+    if (nextMode === "inline") {
+      this.teardownFloatingUi();
+    } else {
+      this.restoreInlineFixedRightBodySpacing();
+      this.removeMinimizedBar();
+      this.createBubble();
+      this.createInviteDialog();
+    }
+
+    // 2. 切换模式（iframe 不动）
+    this.config.mode = nextMode;
+    if (nextMode === "inline" && !this.config.inlineConfig) {
+      // 默认使用 fixed-right，与默认内联演示保持一致
+      this.config.inlineConfig = { autoShow: true, mode: "fixed-right", width: 420 };
+    }
+    setGlobalConfig(this.config);
+
+    // 3. 重排同一个 window：updateChatWindowLayout() 已按模式输出两套定位
+    this.updateChatWindowLayout();
+    this.clearResizeSubscriptions();
+    this.setupResizeListener();
+    if (nextMode === "inline") {
+      this.applyInlineFixedRightBodySpacing();
+    } else {
+      this.restoreInlineFixedRightBodySpacing();
+    }
+
+    // 4. 保持可见性语义
+    win.style.display = "block";
+    this.isVisible = true;
+    this.windowState = "normal";
+    this.hideButtonPreview();
+    if (nextMode === "floating") {
+      // 弹窗打开时隐藏气泡/入口按钮/邀请框（与 showChat 一致）
+      this.hideDefaultFloatingUi();
+    }
+
+    // 5. 同步 iframe 内部的模式感知（不重载）
+    this.syncIframeViewMode(nextMode);
+
+    // 6. 位移动画
+    this.animateWindowTransition(fromRect, win);
+
+    if (!wasVisible) {
+      this.config.onShowChat?.();
+    }
+    logger.info(`switchViewMode: 原地切换完成，当前模式 ${nextMode}`);
+  }
+
+  /**
+   * 切到内联时清理所有浮动 UI（气泡、邀请框、最小化条、悬浮预览）。
+   * 与 rebuildForViewMode 的清理集合保持一致。
+   */
+  private teardownFloatingUi() {
     this.stopBubbleMessageRotation();
     this.stopBubbleMessageTransition();
     this.destroyBubbleTicker();
@@ -3452,6 +3652,110 @@ export default class BytedeskWeb {
       document.body.removeChild(this.inviteDialog);
     }
     this.inviteDialog = null;
+  }
+
+  /**
+   * 同步 iframe 内部的模式感知，不重载页面：
+   * a) 同源时用 history.replaceState 原地更新 iframe 的地址栏参数（不触发导航）
+   * b) postMessage 通知 iframe 模式变化（跨域也可用），visitor 据此更新 ChatHeader 图标/拖动开关
+   */
+  private syncIframeViewMode(nextMode: "floating" | "inline") {
+    const iframe = this.window?.querySelector("iframe") as HTMLIFrameElement | null;
+    if (!iframe) {
+      return;
+    }
+
+    try {
+      const iframeWindow = iframe.contentWindow;
+      if (iframeWindow && iframeWindow.location && iframeWindow.location.origin === window.location.origin) {
+        const url = new URL(iframeWindow.location.href);
+        url.searchParams.set(URL_PARAM_VIEW_MODE, nextMode);
+        if (nextMode === "inline") {
+          url.searchParams.delete("draggable");
+        } else if (this.config.draggable !== false) {
+          url.searchParams.set("draggable", "1");
+        }
+        iframeWindow.history.replaceState(null, "", url.toString());
+      }
+    } catch {
+      // 跨域：访问 contentWindow.location 会抛错，仅依赖下方 postMessage
+    }
+
+    if (iframe.contentWindow) {
+      iframe.contentWindow.postMessage({ type: POST_MESSAGE_VIEW_MODE_CHANGED, mode: nextMode }, "*");
+    }
+  }
+
+  /**
+   * FLIP 位移动画：先记录旧位置，布局切换后从旧位置平滑过渡到新位置。
+   * 遵守 animation.enabled=false、animation.duration 与 prefers-reduced-motion。
+   */
+  private animateWindowTransition(fromRect: DOMRect, win: HTMLElement) {
+    if (this.config.animation?.enabled === false) {
+      this.restoreWindowTransition(win);
+      return;
+    }
+    if (typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      this.restoreWindowTransition(win);
+      return;
+    }
+
+    const toRect = win.getBoundingClientRect();
+    const deltaX = fromRect.left - toRect.left;
+    const deltaY = fromRect.top - toRect.top;
+    const scaleX = toRect.width ? fromRect.width / toRect.width : 1;
+    const scaleY = toRect.height ? fromRect.height / toRect.height : 1;
+    if (Math.abs(deltaX) < 1 && Math.abs(deltaY) < 1 && Math.abs(scaleX - 1) < 0.01 && Math.abs(scaleY - 1) < 0.01) {
+      this.restoreWindowTransition(win);
+      return;
+    }
+
+    const duration = this.config.animation?.duration ?? 200;
+    const easing = this.config.animation?.type || "ease";
+    win.style.transformOrigin = "top left";
+    win.style.transform = `translate(${deltaX}px, ${deltaY}px) scale(${scaleX}, ${scaleY})`;
+    win.style.opacity = "0.6";
+
+    this.clearWindowTransitionHandler();
+    const onEnd = (event: TransitionEvent) => {
+      if (event.target !== win || event.propertyName !== "transform") {
+        return;
+      }
+      this.clearWindowTransitionHandler();
+      this.restoreWindowTransition(win);
+    };
+    this.windowTransitionHandler = onEnd;
+    win.addEventListener("transitionend", onEnd);
+
+    window.requestAnimationFrame(() => {
+      win.style.transition = `transform ${duration}ms ${easing}, opacity ${duration}ms ${easing}`;
+      win.style.transform = "none";
+      win.style.opacity = "1";
+    });
+  }
+
+  private clearWindowTransitionHandler() {
+    if (this.windowTransitionHandler && this.window) {
+      this.window.removeEventListener("transitionend", this.windowTransitionHandler);
+    }
+    this.windowTransitionHandler = null;
+  }
+
+  private restoreWindowTransition(win: HTMLElement) {
+    this.clearWindowTransitionHandler();
+    win.style.transition = `all ${this.config.animation?.duration || 300}ms ${this.config.animation?.type || "ease"}`;
+    win.style.transform = "";
+    win.style.opacity = "";
+    win.style.transformOrigin = "";
+  }
+
+  /**
+   * 降级路径：销毁现有 UI 并按新模式重建（会重载 iframe）。
+   * 仅在无法原地切换时使用：窗口未挂载，或涉及宿主容器内嵌（inlineConfig.mode === "container"）。
+   */
+  private rebuildForViewMode(nextMode: "floating" | "inline") {
+    // 1. 清理现有 UI（浮窗 + 内联窗口 + 最小化条 + 悬浮预览），但不清除访客/配置
+    this.teardownFloatingUi();
 
     if (this.window) {
       this.detachElement(this.window);
@@ -3470,9 +3774,10 @@ export default class BytedeskWeb {
       // 默认使用 fixed-right，与默认内联演示保持一致
       this.config.inlineConfig = { autoShow: true, mode: "fixed-right", width: 420 };
     }
-    // 切换显示模式会销毁并重建聊天 iframe，聊天页面将重新初始化会话，
+    // 此降级路径会销毁并重建聊天 iframe，聊天页面将重新初始化会话，
     // 默认只会拉取欢迎消息导致上下文丢失。这里自动开启 loadHistory，
-    // 使重建的聊天 URL 附带 loadHistory=1，页面初始化后自动加载历史聊天记录
+    // 使重建的聊天 URL 附带 loadHistory=1，页面初始化后自动加载历史聊天记录。
+    // （原地切换 switchViewMode 不会丢失上下文，因此不需要此补丁。）
     this.config.chatConfig = {
       ...(this.config.chatConfig || ({} as NonNullable<BytedeskConfig["chatConfig"]>)),
       loadHistory: true,
@@ -3632,7 +3937,9 @@ export default class BytedeskWeb {
     this.restoreInlineFixedRightBodySpacing();
 
     // 清理事件监听器
+    this.clearMessageListener();
     this.clearResizeSubscriptions();
+    this.clearWindowTransitionHandler();
 
     // 清理循环定时器
     if (this.loopTimer) {

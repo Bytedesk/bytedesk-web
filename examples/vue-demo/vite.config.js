@@ -23,7 +23,7 @@ export default defineConfig({
   },
   resolve: {
     alias: {
-      '@bytedesk/web': path.resolve(__dirname, '../../src')
+      '@bytedesk/web': path.resolve(import.meta.dirname, '../../src')
     }
   }
 }) 

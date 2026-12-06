@@ -248,7 +248,8 @@ export const msMy = {
         'visitorProfile: sama ada menunjukkan butang profil pelawat (1: tunjuk, lalai sembunyi)',
         'loadHistory: sama ada memuat mesej sesi terdahulu',
         'title: tajuk chat tersuai apabila diaktifkan',
-        'browse: JSON konteks browse yang dihantar ke halaman'
+        'browse: JSON konteks browse yang dihantar ke halaman',
+        'tags: senarai UID tag laluan untuk sesi kumpulan (t=1), dipisahkan koma, cth. tags=uid1,uid2; dicuba mengikut susunan semasa penugasan manusia pertama, jika gagal kembali ke mod laluan'
       ],
       manualEncodeHint: 'Apabila membina URL secara manual, gunakan encodeURIComponent untuk nickname, avatar, title dan nilai JSON browse.',
       fieldDocs: basicDemoFieldDocs
@@ -794,7 +795,8 @@ export const msMy = {
       buttons: {
         audioMode: '🎙️ Tukar ke ejen audio',
         videoMode: '📹 Tukar ke ejen video',
-        switchAnonymousUser: 'Tukar ke pengguna tanpa nama'
+        switchAnonymousUser: 'Tukar ke pengguna tanpa nama',
+        deviceCheck: '🖥️ Buka semakan peranti'
       },
       urlGuideTitle: 'Rujukan URL + parameter',
       sampleUrlLabel: 'Contoh URL untuk konfigurasi semasa',

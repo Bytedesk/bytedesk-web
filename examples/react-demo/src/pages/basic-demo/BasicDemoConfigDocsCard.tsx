@@ -42,7 +42,7 @@ const BasicDemoConfigDocsCard = ({
   codeBlockStyle,
 }: BasicDemoConfigDocsCardProps) => {
   return (
-    <Card style={{ marginTop: 16 }}>
+    <Card>
       <Space orientation="vertical" size="large" style={{ width: '100%' }}>
         <div>
           <Typography.Title level={4} style={{ marginBottom: 8 }}>

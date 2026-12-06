@@ -555,7 +555,8 @@ export const jaJp = {
       buttons: {
         audioMode: '🎙️ 音声モードへ切り替え',
         videoMode: '📹 映像モードへ切り替え',
-        switchAnonymousUser: '匿名ユーザーに切り替え'
+        switchAnonymousUser: '匿名ユーザーに切り替え',
+        deviceCheck: '🖥️ デバイスチェックを開く'
       },
       urlGuideTitle: 'URL + パラメータ一覧',
       sampleUrlLabel: '現在の設定のサンプル URL',

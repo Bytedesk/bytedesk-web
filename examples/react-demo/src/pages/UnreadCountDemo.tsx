@@ -15,6 +15,7 @@ import type { DemoUserProfile } from '../types/demo-user';
 import { formatChatConfigQuery, getConsultButtonLabel, type DemoChatProfile } from '../types/chat-profile';
 import { demoApiUrl, getDemoHtmlBaseUrl } from '../utils/env';
 import { buildUrlParamRowsWithEncodeHint } from '../utils/url-param-guide';
+import PageContainer from '../components/PageContainer';
 import {
     buildCurrentEmbedCodeExample,
     buildVanillaJsCurrentEmbedCodeExample,
@@ -310,202 +311,200 @@ const UnreadCountDemo = ({ locale, themeMode, selectedChatProfile, selectedUser,
     );
 
     return (
-        <div style={{ padding: 24 }}>
-            <Space orientation="vertical" size="large" style={{ width: '100%' }}>
-                <Card>
-                    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-                        <div>
-                            <Typography.Title level={2} style={{ marginBottom: 0 }}>
-                                {messages.pages.unreadCountDemo.title}
-                            </Typography.Title>
-                            <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-                                {messages.pages.unreadCountDemo.description}
-                            </Typography.Paragraph>
-                        </div>
-                        <Space orientation="vertical" size={4}>
-                            {docLinks.map((link) => (
-                                <Typography.Link
-                                    key={link.href}
-                                    href={link.href}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                >
-                                    {link.label}
-                                </Typography.Link>
-                            ))}
-                        </Space>
-                    </Space>
-                </Card>
-
-                <Card>
-                    <Space orientation="vertical" size="large" style={{ width: '100%' }}>
-                        <Statistic
-                            title={messages.pages.unreadCountDemo.currentCount}
-                            value={unreadCount}
-                            styles={{ content: { color: token.colorError, fontSize: 36 } }}
-                        />
-                        <Space wrap>
-                            {actionButtons.map((button) => (
-                                <Button key={button.key} type={button.type} onClick={button.onClick}>
-                                    {button.label}
-                                </Button>
-                            ))}
-                        </Space>
-                        <Space orientation="vertical" size="small" style={{ width: '100%' }}>
-                            <Typography.Text strong>{messages.pages.unreadCountDemo.manualTitle}</Typography.Text>
-                            <Space wrap>
-                                <Space.Compact>
-                                    <Button disabled>{messages.pages.unreadCountDemo.manualCountLabel}</Button>
-                                    <InputNumber
-                                        min={0}
-                                        value={manualUnreadCount}
-                                        onChange={(value) => setManualUnreadCount(typeof value === 'number' ? value : 0)}
-                                    />
-                                </Space.Compact>
-                                <Button onClick={handleSetManualUnreadCount}>
-                                    {messages.pages.unreadCountDemo.buttons.applyManualCount}
-                                </Button>
-                                <Button onClick={handleShowUnreadDot}>
-                                    {messages.pages.unreadCountDemo.buttons.showDot}
-                                </Button>
-                                <Button onClick={handleClearUnreadBadge}>
-                                    {messages.pages.unreadCountDemo.buttons.clearBadge}
-                                </Button>
-                            </Space>
-                            <Typography.Text type="secondary">
-                                {`${messages.pages.unreadCountDemo.currentBadgeMode}: ${messages.pages.unreadCountDemo.badgeModes[badgeDisplayMode]}`}
-                            </Typography.Text>
-                        </Space>
-                        <Alert
-                            type="info"
-                            showIcon
-                            title={`${messages.common.apiHintPrefix} getUnreadMessageCount(), clearUnreadMessages(), setUnreadMessageCount(), showUnreadDot(), clearUnreadBadge()`}
-                            style={{ alignSelf: 'flex-start', width: 'fit-content', maxWidth: '100%' }}
-                        />
-                        <Alert type="info" showIcon title={`咨询参数: ${chatConfigHint}`} style={{ alignSelf: 'flex-start', width: 'fit-content', maxWidth: '100%' }} />
-                        <BytedeskReact {...config} onInit={handleInit} />
-                    </Space>
-                </Card>
-
-                <Card title={messages.pages.unreadCountDemo.urlGuideTitle}>
-                    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-                        <Typography.Text strong>{messages.pages.unreadCountDemo.countApiLabel}</Typography.Text>
-                        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{countApiTemplate}</pre>
-
-                        <Typography.Text strong>{messages.pages.unreadCountDemo.clearApiLabel}</Typography.Text>
-                        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{clearApiTemplate}</pre>
-
-                        <Typography.Text strong>{messages.pages.unreadCountDemo.manualCountApiLabel}</Typography.Text>
-                        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{manualCountApiTemplate}</pre>
-
-                        <Typography.Text strong>{messages.pages.unreadCountDemo.showDotApiLabel}</Typography.Text>
-                        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{unreadDotApiTemplate}</pre>
-
-                        <Typography.Text strong>{messages.pages.unreadCountDemo.clearBadgeApiLabel}</Typography.Text>
-                        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{clearBadgeApiTemplate}</pre>
-
-                        <Typography.Text strong>{messages.pages.unreadCountDemo.urlParamsTitle}</Typography.Text>
-                        <Table
-                            size="small"
-                            bordered
-                            pagination={false}
-                            rowKey="key"
-                            dataSource={urlParamRows}
-                            columns={[
-                                {
-                                    title: messages.pages.userInfoDemo.parameterLabel,
-                                    dataIndex: 'key',
-                                    key: 'key',
-                                    render: (value: string) => (
-                                        <Space size={6}>
-                                            <Typography.Text copyable={{ text: value }}>{value}</Typography.Text>
-                                            <Tag color={requiredUrlParams.has(value) ? 'error' : 'default'}>
-                                                {requiredUrlParams.has(value)
-                                                    ? messages.pages.userInfoDemo.requiredLabel
-                                                    : messages.pages.userInfoDemo.optionalLabel}
-                                            </Tag>
-                                        </Space>
-                                    ),
-                                },
-                                {
-                                    title: messages.pages.userInfoDemo.currentValueLabel,
-                                    dataIndex: 'value',
-                                    key: 'value',
-                                    render: (value: string) => (
-                                        <Typography.Paragraph
-                                            copyable={value.trim() !== '' && value !== '-' ? { text: value } : false}
-                                            style={{ marginBottom: 0, wordBreak: 'break-all' }}
-                                        >
-                                            {value}
-                                        </Typography.Paragraph>
-                                    ),
-                                },
-                                {
-                                    title: messages.pages.userInfoDemo.purposeLabel,
-                                    dataIndex: 'purpose',
-                                    key: 'purpose',
-                                },
-                            ]}
-                        />
-
-                        <Typography.Text strong>{messages.pages.unreadCountDemo.sampleUrlLabel}</Typography.Text>
-                        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{countApiSampleUrl}</pre>
-
-                        <Typography.Text strong>{messages.pages.unreadCountDemo.sampleBodyLabel}</Typography.Text>
-                        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{clearApiSampleBody}</pre>
-
-                        <div>
-                            <Typography.Text strong>{messages.pages.unreadCountDemo.apiNotesTitle}</Typography.Text>
-                            <ul style={{ margin: '8px 0 0', paddingLeft: 20, lineHeight: 1.8 }}>
-                                {messages.pages.unreadCountDemo.apiNotes.map((item) => (
-                                    <li key={item}>{item}</li>
-                                ))}
-                            </ul>
-                        </div>
-                    </Space>
-                </Card>
-
-                <Card title={messages.pages.unreadCountDemo.usageNotesTitle} styles={{ body: { paddingBottom: 0 } }}>
-                    <ul style={{ margin: 0, padding: '0 0 16px 20px', lineHeight: 1.8 }}>
-                        {messages.pages.unreadCountDemo.usageNotes.map((note) => (
-                            <li key={note} style={{ padding: '4px 0' }}>
-                                <Typography.Text>{note}</Typography.Text>
-                            </li>
+        <PageContainer>
+            <Card>
+                <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                    <div>
+                        <Typography.Title level={2} style={{ marginBottom: 0 }}>
+                            {messages.pages.unreadCountDemo.title}
+                        </Typography.Title>
+                        <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+                            {messages.pages.unreadCountDemo.description}
+                        </Typography.Paragraph>
+                    </div>
+                    <Space orientation="vertical" size={4}>
+                        {docLinks.map((link) => (
+                            <Typography.Link
+                                key={link.href}
+                                href={link.href}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                            >
+                                {link.label}
+                            </Typography.Link>
                         ))}
-                    </ul>
-                </Card>
-
-                <Card title={embedCodeCopy.title}>
-                    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-                        <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-                            {embedCodeCopy.description}
-                        </Typography.Paragraph>
-                        <Typography.Paragraph
-                            copyable={{ text: currentEmbedCodeExample }}
-                            style={{ ...codeBlockStyle, marginBottom: 0 }}
-                        >
-                            {currentEmbedCodeExample}
-                        </Typography.Paragraph>
                     </Space>
-                </Card>
+                </Space>
+            </Card>
 
-                <Card title={vanillaJsEmbedCodeCopy.title} style={{ marginTop: 16 }}>
-                    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-                        <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
-                            {vanillaJsEmbedCodeCopy.description}
-                        </Typography.Paragraph>
-                        <Typography.Paragraph
-                            copyable={{ text: vanillaJsEmbedCodeExample }}
-                            style={{ ...codeBlockStyle, marginBottom: 0 }}
-                        >
-                            {vanillaJsEmbedCodeExample}
-                        </Typography.Paragraph>
+            <Card>
+                <Space orientation="vertical" size="large" style={{ width: '100%' }}>
+                    <Statistic
+                        title={messages.pages.unreadCountDemo.currentCount}
+                        value={unreadCount}
+                        styles={{ content: { color: token.colorError, fontSize: 36 } }}
+                    />
+                    <Space wrap>
+                        {actionButtons.map((button) => (
+                            <Button key={button.key} type={button.type} onClick={button.onClick}>
+                                {button.label}
+                            </Button>
+                        ))}
                     </Space>
-                </Card>
-            </Space>
+                    <Space orientation="vertical" size="small" style={{ width: '100%' }}>
+                        <Typography.Text strong>{messages.pages.unreadCountDemo.manualTitle}</Typography.Text>
+                        <Space wrap>
+                            <Space.Compact>
+                                <Button disabled>{messages.pages.unreadCountDemo.manualCountLabel}</Button>
+                                <InputNumber
+                                    min={0}
+                                    value={manualUnreadCount}
+                                    onChange={(value) => setManualUnreadCount(typeof value === 'number' ? value : 0)}
+                                />
+                            </Space.Compact>
+                            <Button onClick={handleSetManualUnreadCount}>
+                                {messages.pages.unreadCountDemo.buttons.applyManualCount}
+                            </Button>
+                            <Button onClick={handleShowUnreadDot}>
+                                {messages.pages.unreadCountDemo.buttons.showDot}
+                            </Button>
+                            <Button onClick={handleClearUnreadBadge}>
+                                {messages.pages.unreadCountDemo.buttons.clearBadge}
+                            </Button>
+                        </Space>
+                        <Typography.Text type="secondary">
+                            {`${messages.pages.unreadCountDemo.currentBadgeMode}: ${messages.pages.unreadCountDemo.badgeModes[badgeDisplayMode]}`}
+                        </Typography.Text>
+                    </Space>
+                    <Alert
+                        type="info"
+                        showIcon
+                        title={`${messages.common.apiHintPrefix} getUnreadMessageCount(), clearUnreadMessages(), setUnreadMessageCount(), showUnreadDot(), clearUnreadBadge()`}
+                        style={{ alignSelf: 'flex-start', width: 'fit-content', maxWidth: '100%' }}
+                    />
+                    <Alert type="info" showIcon title={`咨询参数: ${chatConfigHint}`} style={{ alignSelf: 'flex-start', width: 'fit-content', maxWidth: '100%' }} />
+                    <BytedeskReact {...config} onInit={handleInit} />
+                </Space>
+            </Card>
+
+            <Card title={messages.pages.unreadCountDemo.urlGuideTitle}>
+                <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                    <Typography.Text strong>{messages.pages.unreadCountDemo.countApiLabel}</Typography.Text>
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{countApiTemplate}</pre>
+
+                    <Typography.Text strong>{messages.pages.unreadCountDemo.clearApiLabel}</Typography.Text>
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{clearApiTemplate}</pre>
+
+                    <Typography.Text strong>{messages.pages.unreadCountDemo.manualCountApiLabel}</Typography.Text>
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{manualCountApiTemplate}</pre>
+
+                    <Typography.Text strong>{messages.pages.unreadCountDemo.showDotApiLabel}</Typography.Text>
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{unreadDotApiTemplate}</pre>
+
+                    <Typography.Text strong>{messages.pages.unreadCountDemo.clearBadgeApiLabel}</Typography.Text>
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{clearBadgeApiTemplate}</pre>
+
+                    <Typography.Text strong>{messages.pages.unreadCountDemo.urlParamsTitle}</Typography.Text>
+                    <Table
+                        size="small"
+                        bordered
+                        pagination={false}
+                        rowKey="key"
+                        dataSource={urlParamRows}
+                        columns={[
+                            {
+                                title: messages.pages.userInfoDemo.parameterLabel,
+                                dataIndex: 'key',
+                                key: 'key',
+                                render: (value: string) => (
+                                    <Space size={6}>
+                                        <Typography.Text copyable={{ text: value }}>{value}</Typography.Text>
+                                        <Tag color={requiredUrlParams.has(value) ? 'error' : 'default'}>
+                                            {requiredUrlParams.has(value)
+                                                ? messages.pages.userInfoDemo.requiredLabel
+                                                : messages.pages.userInfoDemo.optionalLabel}
+                                        </Tag>
+                                    </Space>
+                                ),
+                            },
+                            {
+                                title: messages.pages.userInfoDemo.currentValueLabel,
+                                dataIndex: 'value',
+                                key: 'value',
+                                render: (value: string) => (
+                                    <Typography.Paragraph
+                                        copyable={value.trim() !== '' && value !== '-' ? { text: value } : false}
+                                        style={{ marginBottom: 0, wordBreak: 'break-all' }}
+                                    >
+                                        {value}
+                                    </Typography.Paragraph>
+                                ),
+                            },
+                            {
+                                title: messages.pages.userInfoDemo.purposeLabel,
+                                dataIndex: 'purpose',
+                                key: 'purpose',
+                            },
+                        ]}
+                    />
+
+                    <Typography.Text strong>{messages.pages.unreadCountDemo.sampleUrlLabel}</Typography.Text>
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{countApiSampleUrl}</pre>
+
+                    <Typography.Text strong>{messages.pages.unreadCountDemo.sampleBodyLabel}</Typography.Text>
+                    <pre style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-all' }}>{clearApiSampleBody}</pre>
+
+                    <div>
+                        <Typography.Text strong>{messages.pages.unreadCountDemo.apiNotesTitle}</Typography.Text>
+                        <ul style={{ margin: '8px 0 0', paddingLeft: 20, lineHeight: 1.8 }}>
+                            {messages.pages.unreadCountDemo.apiNotes.map((item) => (
+                                <li key={item}>{item}</li>
+                            ))}
+                        </ul>
+                    </div>
+                </Space>
+            </Card>
+
+            <Card title={messages.pages.unreadCountDemo.usageNotesTitle} styles={{ body: { paddingBottom: 0 } }}>
+                <ul style={{ margin: 0, padding: '0 0 16px 20px', lineHeight: 1.8 }}>
+                    {messages.pages.unreadCountDemo.usageNotes.map((note) => (
+                        <li key={note} style={{ padding: '4px 0' }}>
+                            <Typography.Text>{note}</Typography.Text>
+                        </li>
+                    ))}
+                </ul>
+            </Card>
+
+            <Card title={embedCodeCopy.title}>
+                <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                    <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+                        {embedCodeCopy.description}
+                    </Typography.Paragraph>
+                    <Typography.Paragraph
+                        copyable={{ text: currentEmbedCodeExample }}
+                        style={{ ...codeBlockStyle, marginBottom: 0 }}
+                    >
+                        {currentEmbedCodeExample}
+                    </Typography.Paragraph>
+                </Space>
+            </Card>
+
+            <Card title={vanillaJsEmbedCodeCopy.title}>
+                <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
+                    <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
+                        {vanillaJsEmbedCodeCopy.description}
+                    </Typography.Paragraph>
+                    <Typography.Paragraph
+                        copyable={{ text: vanillaJsEmbedCodeExample }}
+                        style={{ ...codeBlockStyle, marginBottom: 0 }}
+                    >
+                        {vanillaJsEmbedCodeExample}
+                    </Typography.Paragraph>
+                </Space>
+            </Card>
 
             <FloatButton.BackTop style={{ marginRight: 200, marginBottom: -30 }}/>
-        </div>
+        </PageContainer>
     );
 };
 

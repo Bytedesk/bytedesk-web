@@ -297,6 +297,26 @@ export default function App() {
 
 ## 常见对接方式
 
+### 路由标签（`tags`）— 定向分配给指定客服
+
+工作组文字会话（`t: '1'`）支持 `chatConfig.tags` 传入路由标签 UID 数组（或逗号分隔字符串）。SDK 会统一规范化校验后，序列化为单个 `tags` URL 参数传给内嵌聊天页。首次人工分配时按顺序尝试命中绑定客服，未命中回退工作组路由模式。管理端绑定配置见「标签路由」文档。
+
+```ts
+chatConfig: {
+  org: 'df_org_uid',
+  t: '1',           // 仅工作组文字会话生效
+  sid: 'df_wg_uid',
+  tags: ['1165809330159873', '1165809330259874']  // 路由标签 UID，按顺序尝试
+}
+```
+
+说明：
+
+- UID 区分大小写，字符集 `A-Za-z0-9_-`，单个 1–64 字符，最多 10 个；空项忽略、重复保序去重。
+- 非法输入（非法字符、超限）记录错误并跳过 —— 不输出 `tags` 参数，聊天 URL 仍正常生成。
+- 标签只影响**新建会话**；修改 `tags` 不会重新路由已有会话。
+- 不要与 SDK 内嵌页签参数 `tabs` 混淆 —— 两者参数名不同。
+
 ### 直接嵌入 React 页面
 
 这是最常见方式。页面挂载 `BytedeskReact` 后，SDK 会自动创建气泡、按钮和聊天窗口。
@@ -317,6 +337,60 @@ https://www.weiyuai.cn/chat?org=df_org_uid&t=1&sid=df_wg_uid&lang=zh-cn&mode=lig
 ```
 
 更多 URL 参数说明请参考 [访客端开发文档](./docs/i18n/zh-CN/docusaurus-plugin-content-docs/current/development/chat.md)。
+
+### 弹窗 ↔ 页面右侧（`fixed-right`）切换
+
+聊天窗口可以在「右下角弹窗」与「嵌入页面右侧 `fixed-right` 面板」之间切换，**不会重新加载聊天页面**：
+SDK 复用同一个 `<iframe>`，只重排外层容器布局，因此对话上下文（输入草稿、已加载消息、流式回复）全部保留。
+涉及宿主 `container` 内嵌的切换仍会重建 iframe。
+
+切换方式：
+
+```tsx
+// 1. iframe 内 ChatHeader 的「切换显示模式」按钮（需显式开启）
+<BytedeskReact
+  showToggleViewModeButton
+  chatConfig={{ org: 'df_org_uid', t: '2', sid: 'df_rt_uid' }}
+/>
+
+// 2. 运行时 API
+(window as any).bytedesk?.applyViewMode('inline');     // 或 'floating'
+(window as any).bytedesk?.toggleViewMode();
+(window as any).bytedesk?.switchToInlineMode();
+(window as any).bytedesk?.switchToFloatingMode();
+```
+
+**`onToggleViewMode` 与 `handleViewModeSwitchInternally`**
+
+默认情况下，SDK **先原地切换**，再调用 `onToggleViewMode(nextMode)` 通知宿主，宿主通常只需据此同步自身 UI 状态。
+该回调是「通知」而非「接管」：
+
+```tsx
+<BytedeskReact
+  showToggleViewModeButton
+  onToggleViewMode={(nextMode) => setRenderMode(nextMode)}   // 可选，仅用于 UI 同步
+/>
+```
+
+如果你依赖旧行为——由宿主接管切换（例如自己做 destroy / remount），请设置 `handleViewModeSwitchInternally={false}`。
+此时 SDK 不会自行切换，只调用你的 `onToggleViewMode` 回调。**对这类宿主这是不兼容变更，需要显式开启**：
+
+```tsx
+<BytedeskReact
+  showToggleViewModeButton
+  handleViewModeSwitchInternally={false}
+  onToggleViewMode={(nextMode) => {
+    // 宿主接管：SDK 尚未切换
+    remountWithMode(nextMode);
+  }}
+/>
+```
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `showToggleViewModeButton` | `boolean` | `false` | 是否在聊天导航栏显示切换按钮（仅 iframe 嵌入时生效） |
+| `onToggleViewMode` | `(nextMode: 'floating' \| 'inline') => void` | — | SDK 切换完成后调用（或代替切换，见下） |
+| `handleViewModeSwitchInternally` | `boolean` | `true` | `false` = SDK 不自行切换，由宿主处理 `onToggleViewMode` |
 
 ## 运行时方法
 
@@ -354,6 +428,11 @@ https://www.weiyuai.cn/chat?org=df_org_uid&t=1&sid=df_wg_uid&lang=zh-cn&mode=lig
 // 显示 / 隐藏邀请对话框
 (window as any).bytedesk?.showInviteDialog();
 (window as any).bytedesk?.hideInviteDialog();
+
+// 原地切换显示模式（弹窗 <-> 页面右侧 fixed-right），不重载 iframe
+(window as any).bytedesk?.applyViewMode('inline');
+(window as any).bytedesk?.applyViewMode('floating');
+(window as any).bytedesk?.toggleViewMode();
 
 // 获取 / 清空未读消息
 const unreadCount = (window as any).bytedesk?.getUnreadMessageCount();

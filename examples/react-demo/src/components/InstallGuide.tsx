@@ -77,7 +77,7 @@ const InstallGuide = ({ locale, showFeedback = true }: InstallGuideProps) => {
   );
 
   return (
-    <Card style={{ marginTop: 40 }}>
+    <Card>
       <Typography.Title level={3}>{guide.title}</Typography.Title>
       <Space orientation="vertical" size="large" style={{ width: '100%' }}>
         <Card type="inner" title={guide.sections.installDeps.title} variant="outlined">

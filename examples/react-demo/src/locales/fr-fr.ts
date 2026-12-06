@@ -712,7 +712,8 @@ export const frFr = {
       buttons: {
         audioMode: '🎙️ Passer a l agent audio',
         videoMode: '📹 Passer a l agent video',
-        switchAnonymousUser: 'Passer a l utilisateur anonyme'
+        switchAnonymousUser: 'Passer a l utilisateur anonyme',
+        deviceCheck: '🖥️ Ouvrir la verification des peripheriques'
       },
       urlGuideTitle: 'Reference URL + parametres',
       sampleUrlLabel: 'URL d exemple pour la configuration actuelle',

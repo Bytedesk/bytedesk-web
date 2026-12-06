@@ -246,7 +246,8 @@ export const en = {
         'visitorProfile: whether to show the visitor profile button (1: show, hidden by default)',
         'loadHistory: whether to load previous thread messages',
         'title: custom chat title when enabled',
-        'browse: serialized browse context passed to the page'
+        'browse: serialized browse context passed to the page',
+        'tags: route tag UID list for workgroup chat (t=1), comma-separated, e.g. tags=uid1,uid2; tried in order during the first human assignment, misses fall back to the routing mode'
       ],
       manualEncodeHint: 'When manually building the URL, use encodeURIComponent for nickname, avatar, title, and browse JSON values.',
       fieldDocs: basicDemoFieldDocs
@@ -1085,7 +1086,8 @@ export const en = {
       buttons: {
         audioMode: '🎙️ Switch to audio agent',
         videoMode: '📹 Switch to video agent',
-        switchAnonymousUser: 'Switch to anonymous user'
+        switchAnonymousUser: 'Switch to anonymous user',
+        deviceCheck: '🖥️ Open device check'
       },
       urlGuideTitle: 'URL + Parameter reference',
       sampleUrlLabel: 'Sample URL for current config',

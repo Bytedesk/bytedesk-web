@@ -84,8 +84,9 @@ export interface ChatConfig {
   loadHistory?: boolean; // 是否加载历史消息
   threadDetail?: string | boolean; // 是否显示会话详情按钮
   visitorProfile?: string | boolean; // 是否显示访客资料按钮
+  tags?: string | string[]; // 工作组文字会话路由标签UID列表，逗号分隔字符串或数组，序列化为单个 tags 参数
   // 其他自定义字段
-  [key: string]: string | number | boolean | undefined;
+  [key: string]: string | number | boolean | string[] | undefined;
 } 
 
 export interface BrowseConfig {
@@ -226,11 +227,25 @@ export interface BytedeskConfig {
   /**
    * 切换显示模式回调（弹窗 <-> 嵌入页面右侧）。
    * 当 iframe 内 ChatHeader 点击切换按钮时触发。
-   * 若宿主（如 React/Vue 适配器）提供了该回调，SDK 将把切换交由宿主处理
-   *（例如通过 remount 实例切换）；未提供时 SDK 内部自行重建 UI。
+   *
+   * 默认（handleViewModeSwitchInternally 未设为 false）时，SDK 先原地切换显示模式
+   *（复用同一个 iframe，不销毁实例、不重载聊天页面），切换完成后再调用本回调通知宿主，
+   * 宿主通常只需同步自身的 UI 状态（例如通过 onConfigChange 回写的 config.mode）。
+   *
+   * 若宿主需要自行接管切换（例如自己做 destroy / remount），请同时：
+   *   1. 设置 handleViewModeSwitchInternally: false
+   *   2. 提供本回调
+   * 此时 SDK 不会自行切换，只把 nextMode 交给回调。
    * nextMode: 'floating' | 'inline'
    */
   onToggleViewMode?: (nextMode: 'floating' | 'inline') => void; // 切换显示模式回调
+  /**
+   * 是否由 SDK 内部处理显示模式切换（弹窗 <-> 嵌入页面右侧），默认 true。
+   * - true（默认）：SDK 原地切换（复用同一个 iframe，不重载聊天页面），然后调用 onToggleViewMode 通知宿主。
+   * - false：SDK 不自行切换，只调用 onToggleViewMode，由宿主接管（兼容旧的 destroy / remount 用法）。
+   * 未提供 onToggleViewMode 时，无论此值如何，均由 SDK 自行切换。
+   */
+  handleViewModeSwitchInternally?: boolean; // 是否由 SDK 内部处理显示模式切换
 }
 
 export type Language = 'zh-cn' | 'zh-tw' | 'en' | 'ja' | 'ja-jp' | 'ko' | 'ko-kr' | 'vi-vn' | 'ms-my' | 'es-es' | 'fr-fr';

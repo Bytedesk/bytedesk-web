@@ -74,10 +74,15 @@ let globalBytedeskInstance: BytedeskWeb | null = null;
 let activeComponentCount = 0;
 let globalInstanceMode: BytedeskConfig['mode'] = 'floating';
 let globalInstanceContainer: string | HTMLElement | null = null;
-// 适配器期望的显示模式（由 iframe 内 ChatHeader“切换显示模式”按钮触发）。
-// 一旦被置位，将覆盖宿主传入的 mode，确保适配器与 SDK 实例的 mode 始终一致，
-// 避免宿主重渲染时通过 setConfig 把实例的 mode 覆盖回 floating（导致切换失效）。
+let globalInstanceInlineConfig: BytedeskConfig['inlineConfig'] | undefined = undefined;
+// SDK 实例当前的显示模式（由原地切换或宿主 prop 变更后同步）。
+// 优先于宿主传入的 mode，确保适配器与 SDK 实例的 mode 始终一致，
+// 避免宿主重渲染时通过 setConfig 把实例的 mode 覆盖回去（导致切换失效）。
 let globalDesiredMode: BytedeskConfig['mode'] | undefined = undefined;
+
+// 是否为“宿主容器内嵌”模式：窗口挂在宿主提供的容器里，切换到/自该模式需要重建实例（跨容器移动 iframe）
+const isContainerInlineMode = (mode: BytedeskConfig['mode'] | undefined, inlineConfig: BytedeskConfig['inlineConfig']) =>
+  mode === 'inline' && inlineConfig?.mode !== 'fixed-right';
 
 const BytedeskComponent = (props: BytedeskReactProps) => {
   const bytedeskRef = useRef<BytedeskWeb | null>(null);
@@ -87,45 +92,36 @@ const BytedeskComponent = (props: BytedeskReactProps) => {
   const configSignature = createConfigSignature(config);
 
   useEffect(() => {
-    // 适配器期望的显示模式：切换按钮触发后会覆盖宿主传入的 mode
+    // 实例当前的显示模式：原地切换后覆盖宿主传入的 mode
     const resolvedMode = globalDesiredMode ?? config.mode;
-    const shouldUseHostContainer = resolvedMode === 'inline' && config.inlineConfig?.mode !== 'fixed-right';
-    // 构建实际生效的配置：固定 mode 为 resolvedMode，并补一个默认的 onToggleViewMode（除非宿主已提供）
+    const shouldUseHostContainer = isContainerInlineMode(resolvedMode, config.inlineConfig);
+    // 构建实际生效的配置：固定 mode 为 resolvedMode；始终包装 onToggleViewMode 以同步适配器全局状态
+    //（SDK 在调用回调前已原地完成切换，宿主回调只负责同步自身 UI）
     const effectiveConfig: BytedeskConfig = {
       ...config,
       mode: resolvedMode,
       ...(shouldUseHostContainer
         ? { container: config.container || containerRef.current || undefined }
         : {}),
-      ...(typeof config.onToggleViewMode === 'function'
-        ? {}
-        : {
-            onToggleViewMode: (nextMode: 'floating' | 'inline') => {
-              // 默认切换处理：由 SDK 内部重建 UI，并同步适配器的全局状态，
-              // 使后续重渲染不会撤销切换（避免把实例 mode 覆盖回 floating）。
-              globalDesiredMode = nextMode;
-              globalInstanceMode = nextMode;
-              const instance = globalBytedeskInstance;
-              if (instance && typeof instance.applyViewMode === 'function') {
-                // 重建为新模式（销毁旧 UI + 按新模式重建并展示对话）
-                instance.applyViewMode(nextMode);
-              }
-            },
-          }),
+      onToggleViewMode: (nextMode: 'floating' | 'inline') => {
+        globalDesiredMode = nextMode;
+        globalInstanceMode = nextMode;
+        config.onToggleViewMode?.(nextMode);
+      },
     };
     const nextMode = effectiveConfig.mode || 'floating';
     const nextContainerIdentity = getContainerIdentity(effectiveConfig.container);
+    // 仅当“宿主容器内嵌”的容器身份变化时才需要销毁重建；
+    // floating <-> fixed-right 的变化交给 setConfig 原地切换（复用 iframe，不重载页面）
+    const mustRecreate = !!globalBytedeskInstance && (
+      isContainerInlineMode(globalInstanceMode, globalInstanceInlineConfig) !== isContainerInlineMode(nextMode, config.inlineConfig) ||
+      (isContainerInlineMode(nextMode, config.inlineConfig) && globalInstanceContainer !== nextContainerIdentity)
+    );
 
     activeComponentCount++;
 
-    if (
-      globalBytedeskInstance &&
-      (
-        globalInstanceMode !== nextMode ||
-        (nextMode === 'inline' && globalInstanceContainer !== nextContainerIdentity)
-      )
-    ) {
-      globalBytedeskInstance.destroy();
+    if (mustRecreate) {
+      globalBytedeskInstance!.destroy();
       globalBytedeskInstance = null;
       delete (window as any).bytedesk;
     }
@@ -134,6 +130,7 @@ const BytedeskComponent = (props: BytedeskReactProps) => {
       globalBytedeskInstance = new BytedeskWeb(effectiveConfig);
       globalInstanceMode = nextMode;
       globalInstanceContainer = nextContainerIdentity;
+      globalInstanceInlineConfig = config.inlineConfig;
       bytedeskRef.current = globalBytedeskInstance;
       (window as any).bytedesk = globalBytedeskInstance;
 
@@ -148,6 +145,7 @@ const BytedeskComponent = (props: BytedeskReactProps) => {
     } else {
       globalInstanceMode = nextMode;
       globalInstanceContainer = nextContainerIdentity;
+      globalInstanceInlineConfig = config.inlineConfig;
       bytedeskRef.current = globalBytedeskInstance;
       (window as any).bytedesk = globalBytedeskInstance;
       globalBytedeskInstance.setConfig(effectiveConfig, { replaceChatConfig: true, replaceTabsConfig: true });
@@ -171,7 +169,10 @@ const BytedeskComponent = (props: BytedeskReactProps) => {
             globalBytedeskInstance.destroy();
             globalBytedeskInstance = null;
             globalInstanceMode = 'floating';
-            globalInstanceContainer = null;            globalDesiredMode = undefined;            delete (window as any).bytedesk;
+            globalInstanceContainer = null;
+            globalInstanceInlineConfig = undefined;
+            globalDesiredMode = undefined;
+            delete (window as any).bytedesk;
             activeComponentCount = 0;
           }
         }, 100);

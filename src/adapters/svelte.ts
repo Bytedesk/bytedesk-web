@@ -44,39 +44,55 @@ let globalBytedeskInstance: BytedeskWeb | null = null;
 let activeComponentCount = 0;
 let globalInstanceMode: BytedeskConfig['mode'] = 'floating';
 let globalInstanceContainer: string | HTMLElement | null = null;
+let globalInstanceInlineConfig: BytedeskConfig['inlineConfig'] | undefined = undefined;
+// SDK 实例当前的显示模式（原地切换后同步）。优先于宿主传入的 mode，
+// 避免宿主 update() 时把实例的 mode 覆盖回去（导致切换失效）。
+let globalDesiredMode: BytedeskConfig['mode'] | undefined = undefined;
+
+// 是否为“宿主容器内嵌”模式：窗口挂在宿主提供的容器里，切换到/自该模式需要重建实例（跨容器移动 iframe）
+const isContainerInlineMode = (mode: BytedeskConfig['mode'] | undefined, inlineConfig: BytedeskConfig['inlineConfig']) =>
+  mode === 'inline' && inlineConfig?.mode !== 'fixed-right';
 
 export const BytedeskSvelte = (node: HTMLElement, config: BytedeskConfig & { locale?: string }) => {
   logger.debug('config', config, node);
 
   const setupInstance = (cfg: BytedeskConfig & { locale?: string }) => {
-    const shouldUseHostContainer = cfg.mode === 'inline' && cfg.inlineConfig?.mode !== 'fixed-right';
+    // 实例当前的显示模式优先（原地切换后同步），避免宿主 cfg 未变化时把 mode 覆盖回去
+    const resolvedMode = globalDesiredMode ?? cfg.mode;
+    const shouldUseHostContainer = isContainerInlineMode(resolvedMode, cfg.inlineConfig);
     const effectiveConfig = shouldUseHostContainer
-      ? { ...cfg, container: cfg.container || node }
-      : { ...cfg };
+      ? { ...cfg, mode: resolvedMode, container: cfg.container || node }
+      : { ...cfg, mode: resolvedMode };
 
     const fullConfig = {
       ...effectiveConfig,
       locale: cfg.locale || getLocaleFromNavigator() || 'zh-cn',
+      // 始终包装 onToggleViewMode：SDK 已在回调前原地完成切换，这里只同步适配器全局状态
+      onToggleViewMode: (nextMode: 'floating' | 'inline') => {
+        globalDesiredMode = nextMode;
+        globalInstanceMode = nextMode;
+        cfg.onToggleViewMode?.(nextMode);
+      },
     };
 
     const nextMode = fullConfig.mode || 'floating';
     const nextContainerIdentity = getContainerIdentity(fullConfig.container);
+    // 仅当“宿主容器内嵌”的容器身份变化时才需要销毁重建；
+    // floating <-> fixed-right 的变化交给 setConfig 原地切换（复用 iframe，不重载页面）
+    const mustRecreate = !!globalBytedeskInstance && (
+      isContainerInlineMode(globalInstanceMode, globalInstanceInlineConfig) !== isContainerInlineMode(nextMode, cfg.inlineConfig) ||
+      (isContainerInlineMode(nextMode, cfg.inlineConfig) && globalInstanceContainer !== nextContainerIdentity)
+    );
 
-    // Mode or container changed → destroy and recreate
-    if (
-      globalBytedeskInstance &&
-      (
-        globalInstanceMode !== nextMode ||
-        (nextMode === 'inline' && globalInstanceContainer !== nextContainerIdentity)
-      )
-    ) {
-      globalBytedeskInstance.destroy();
+    if (mustRecreate) {
+      globalBytedeskInstance!.destroy();
       globalBytedeskInstance = null;
       delete (window as any).bytedesk;
     }
 
     globalInstanceMode = nextMode;
     globalInstanceContainer = nextContainerIdentity;
+    globalInstanceInlineConfig = cfg.inlineConfig;
 
     if (!globalBytedeskInstance) {
       globalBytedeskInstance = new BytedeskWeb(fullConfig);
@@ -103,6 +119,8 @@ export const BytedeskSvelte = (node: HTMLElement, config: BytedeskConfig & { loc
           globalBytedeskInstance = null;
           globalInstanceMode = 'floating';
           globalInstanceContainer = null;
+          globalInstanceInlineConfig = undefined;
+          globalDesiredMode = undefined;
           delete (window as any).bytedesk;
           activeComponentCount = 0;
         }

@@ -120,6 +120,26 @@ const config: BytedeskConfig = {
 };
 ```
 
+### Route Tags (`tags`) — route to a designated agent
+
+For workgroup text chat (`t: '1'`), `chatConfig.tags` accepts an array of route tag UIDs (or a comma-separated string). The SDK normalizes and validates the input, then serializes it into a single `tags` URL parameter for the embedded chat page. During the first human assignment the bound agent of the first available tag wins; misses fall back to the workgroup routing mode. See the Tag Routing docs for admin-side binding configuration.
+
+```bash
+chatConfig: {
+  org: 'df_org_uid',
+  t: '1',           // workgroup text chat only
+  sid: 'df_wg_uid',
+  tags: ['1165809330159873', '1165809330259874']  // route tag UIDs, tried in order
+}
+```
+
+Notes:
+
+- UIDs are case-sensitive, charset `A-Za-z0-9_-`, 1–64 chars each, at most 10 distinct values; empty entries are dropped and duplicates keep first occurrence.
+- Invalid input (illegal characters, over-limit) is logged and skipped — the `tags` parameter is simply not emitted, and the chat URL is still generated.
+- Tags only affect **new threads**; changing `tags` does not reroute an existing conversation.
+- Don't confuse with `tabs` (the SDK's embedded-tab parameter) — different parameter names.
+
 ### Thread History Page (`/chat/thread`)
 
 Set `chatPath` to `/chat/thread` to make icon click and `showChat()` open the visitor thread history page.
@@ -228,6 +248,63 @@ reserves body `padding-right` so page content reflows around it.
 | `offsetTop` | `number` | `0` | Top offset in px (fixed-right only, e.g. `64` for a 64px header) |
 | `offsetBottom` | `number` | `0` | Bottom offset in px (fixed-right only, e.g. `40` for a footer) |
 
+### Switching between floating and inline (`fixed-right`)
+
+The chat window can move between the bottom-right floating popup and the right-side
+`fixed-right` panel **without reloading the chat page**: the SDK reuses the same `<iframe>`,
+only re-laying out its container, so conversation context (draft, messages, streaming
+replies) is preserved. Switching involves a host-managed `container` still rebuilds the iframe.
+
+Ways to switch:
+
+```tsx
+// 1. The ChatHeader "toggle view mode" button inside the iframe (opt-in)
+<BytedeskReact
+  showToggleViewModeButton
+  chatConfig={{ org: 'df_org_uid', t: '2', sid: 'df_rt_uid' }}
+/>
+
+// 2. Runtime API
+(window as any).bytedesk?.applyViewMode('inline');     // or 'floating'
+(window as any).bytedesk?.toggleViewMode();
+(window as any).bytedesk?.switchToInlineMode();
+(window as any).bytedesk?.switchToFloatingMode();
+```
+
+**`onToggleViewMode` and `handleViewModeSwitchInternally`**
+
+By default the SDK switches **first** (in place) and then calls `onToggleViewMode(nextMode)`
+so the host can sync its own UI state. The callback is a notification, not a takeover:
+
+```tsx
+<BytedeskReact
+  showToggleViewModeButton
+  onToggleViewMode={(nextMode) => setRenderMode(nextMode)}   // optional, for UI only
+/>
+```
+
+If you rely on the previous behaviour where the host takes over the switch (e.g. you
+destroy / remount the instance yourself), set `handleViewModeSwitchInternally={false}`.
+The SDK then does nothing on its own and only invokes your `onToggleViewMode` callback —
+this is a breaking change for such hosts, who must opt in explicitly:
+
+```tsx
+<BytedeskReact
+  showToggleViewModeButton
+  handleViewModeSwitchInternally={false}
+  onToggleViewMode={(nextMode) => {
+    // host takes over: SDK has NOT switched
+    remountWithMode(nextMode);
+  }}
+/>
+```
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `showToggleViewModeButton` | `boolean` | `false` | Show the toggle button in the chat header (only inside an iframe host) |
+| `onToggleViewMode` | `(nextMode: 'floating' \| 'inline') => void` | — | Called after the SDK switched (or instead of switching, see below) |
+| `handleViewModeSwitchInternally` | `boolean` | `true` | `false` = SDK never switches on its own; the host must handle `onToggleViewMode` |
+
 ### Available Methods
 
 ```bash
@@ -246,6 +323,11 @@ reserves body `padding-right` so page content reflows around it.
 # show/hide invite dialog
 (window as any).bytedesk?.showInviteDialog();
 (window as any).bytedesk?.hideInviteDialog();
+
+# switch view mode in place (floating <-> inline fixed-right), no iframe reload
+(window as any).bytedesk?.applyViewMode('inline');
+(window as any).bytedesk?.applyViewMode('floating');
+(window as any).bytedesk?.toggleViewMode();
 
 # get unread message count
 (window as any).bytedesk?.getUnreadMessageCount()

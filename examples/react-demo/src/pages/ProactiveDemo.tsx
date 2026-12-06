@@ -303,7 +303,7 @@ export default function ProactiveWorkflowWidget() {
         </Space>
       </Card>
 
-      <Card title={proactiveMessages.embedCodeTitle} style={{ marginTop: 16 }}>
+      <Card title={proactiveMessages.embedCodeTitle}>
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
             {proactiveMessages.embedCodeDescription}

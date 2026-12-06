@@ -4,7 +4,7 @@
  * @LastEditors: jackning 270580156@qq.com
  * @LastEditTime: 2025-09-22 10:31:18
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 // @ts-ignore
 import { BytedeskReact } from '@bytedesk/web/adapters/react';
 // @ts-ignore
@@ -66,6 +66,7 @@ type BytedeskRuntimeApi = {
   hideBubble?: () => void;
   showInviteDialog?: () => void;
   hideInviteDialog?: () => void;
+  applyViewMode?: (nextMode: 'floating' | 'inline') => void;
   destroy?: () => void;
 };
 
@@ -183,12 +184,14 @@ const BasicDemo = ({
   const [isSitePreviewModalOpen, setIsSitePreviewModalOpen] = useState<boolean>(false);
   const [sitePreviewTargetUrl, setSitePreviewTargetUrl] = useState<string>(DEFAULT_PREVIEW_TARGET_URL);
   const [sitePreviewValidationMessage, setSitePreviewValidationMessage] = useState<string>('');
+  // 显示模式以 SDK 实例为事实来源：切换由 SDK 原地完成（复用同一个 iframe，不重载页面），
+  // 再通过 onInlineDemoVisibilityChange 同步到 App 状态，用于页面 UI（按钮文案等）。
   const renderMode: RenderMode = isInlineDemoVisible ? 'inline' : 'floating';
-  // 标记“切换显示模式 -> 浮窗”后需要主动打开浮窗对话。
-  // 由 handleToggleViewMode 置位，在 renderMode 变为 'floating' 的副作用中消费。
-  //（React 保证子组件 BytedeskReact 的挂载副作用先于父组件副作用执行，
-  //  因此父副作用运行时 window.bytedesk 已是新创建的浮窗实例。）
-  const pendingShowFloatingChatRef = useRef(false);
+  // 内联固定右侧停靠配置：切换显示模式时保持不变（不再随 renderMode 在对象/undefined 之间变化）
+  const fixedRightInlineConfig = useMemo<NonNullable<BytedeskConfig['inlineConfig']>>(
+    () => ({ autoShow: true, mode: 'fixed-right', width: 420 }),
+    [],
+  );
 
   const localeValueHint = getLocaleValueHint(locale);
   const localizedCopy = useMemo(
@@ -373,9 +376,7 @@ const BasicDemo = ({
     setConfig((prevConfig: BytedeskConfig) => ({
       ...prevConfig,
       mode: renderMode,
-      inlineConfig: renderMode === 'inline'
-        ? { autoShow: true, mode: 'fixed-right', width: 420 }
-        : undefined,
+      inlineConfig: fixedRightInlineConfig,
       locale,
       theme: {
         ...prevConfig.theme,
@@ -411,7 +412,11 @@ const BasicDemo = ({
         ...(isCustomTitleEnabled ? { title: messages.pages.basicDemo.title } : { title: undefined }),
         qrcode: isQrCodeParamEnabled ? '1' : '0',
         threadDetail: isThreadDetailParamEnabled ? '1' : '0',
-        visitorProfile: isVisitorProfileParamEnabled ? '1' : '0'
+        visitorProfile: isVisitorProfileParamEnabled ? '1' : '0',
+        // 主题参数放在 chatConfig 内，确保 showChat() 与适配器 setConfig(replaceChatConfig) 使用同一来源；
+        // 否则两处不一致会让 iframe URL 在切换显示模式后被判定为变化而重载
+        mode: themeMode || 'light',
+        themeMode: themePreference
       },
       browseConfig: isBrowseInfoEnabled
         ? {
@@ -437,7 +442,7 @@ const BasicDemo = ({
       buttonsConfig: multiSessionButtons,
       onToggleViewMode: handleToggleViewMode,
     }));
-  }, [locale, multiSessionButtons, themeMode, messages, selectedChatProfile, selectedUser, isAnonymousMode, isQrCodeParamEnabled, isThreadDetailParamEnabled, isVisitorProfileParamEnabled, isCustomTitleEnabled, isBrowseInfoEnabled, bubbleMessages, selectedBubbleSwitchMode, minimizedBarTextOverride, draggableEnabled, isToggleViewModeButtonVisible, renderMode, onInlineDemoVisibilityChange]);
+  }, [locale, multiSessionButtons, themeMode, themePreference, messages, selectedChatProfile, selectedUser, isAnonymousMode, isQrCodeParamEnabled, isThreadDetailParamEnabled, isVisitorProfileParamEnabled, isCustomTitleEnabled, isBrowseInfoEnabled, bubbleMessages, selectedBubbleSwitchMode, minimizedBarTextOverride, draggableEnabled, isToggleViewModeButtonVisible, renderMode, onInlineDemoVisibilityChange]);
 
   const handleInit = () => {
     console.log('BytedeskReact initialized BasicDemo');
@@ -613,15 +618,16 @@ const BasicDemo = ({
     setLastActionApiHint(`bytedesk.setTheme({ mode: "${runtimeMode}" })`);
   };
 
+  // 切换显示模式：由 SDK 原地切换（复用同一个 iframe，不销毁实例、不重载页面）
   const handleRenderModeChange = (nextMode: RenderMode) => {
     if (nextMode === renderMode) {
       return;
     }
 
-    getBytedeskRuntime()?.destroy?.();
     setIsInviteDialogVisible(false);
     onInlineDemoVisibilityChange(nextMode === 'inline');
-    setLastActionApiHint(`bytedesk.destroy() + <BytedeskReact mode="${nextMode}" />`);
+    getBytedeskRuntime()?.applyViewMode?.(nextMode);
+    setLastActionApiHint(`bytedesk.applyViewMode("${nextMode}")`);
   };
 
   const handleShowInlineDemo = () => {
@@ -632,48 +638,14 @@ const BasicDemo = ({
     }
   };
 
-  // 由 iframe 内 ChatHeader“切换显示模式”按钮通过 onToggleViewMode 回调触发：
-  // - 切到内联：关闭弹窗，重建为右侧内联栏（autoShow 自动展示对话）
-  // - 切到弹窗：关闭右侧内联栏，重建为浮窗，并主动打开弹窗（保持对话可见）
+  // 由 iframe 内 ChatHeader“切换显示模式”按钮通过 onToggleViewMode 回调触发。
+  // SDK 在调用本回调前已原地完成切换（同一个 iframe 从右下角移动到页面右侧，或反向，不重载页面），
+  // 这里只需同步页面状态（按钮文案、侧边栏占位等）。
   const handleToggleViewMode = (nextMode: 'floating' | 'inline') => {
-    // handleRenderModeChange 内部会 destroy 当前实例并切换渲染模式（触发 remount）
-    handleRenderModeChange(nextMode);
-
-    if (nextMode === 'floating') {
-      // inline -> floating：标记需要在浮窗实例 remount 后打开对话。
-      // 不在此处直接 showChat：此时 window.bytedesk 仍是旧的内联实例，
-      // 真正的新浮窗实例要等 React 完成 remount（适配器副作用）后才会创建。
-      pendingShowFloatingChatRef.current = true;
-      setLastActionApiHint('bytedesk.destroy() + <BytedeskReact mode="floating" /> + bytedesk.showChat()');
-    } else {
-      setLastActionApiHint('bytedesk.destroy() + <BytedeskReact mode="inline" />');
-    }
+    setIsInviteDialogVisible(false);
+    onInlineDemoVisibilityChange(nextMode === 'inline');
+    setLastActionApiHint(`bytedesk.applyViewMode("${nextMode}")`);
   };
-
-  // 浮窗 remount 完成后，若标记了“切换到浮窗需打开对话”，则主动打开浮窗。
-  // React 保证子组件（BytedeskReact 适配器）的挂载副作用先于本父组件副作用执行，
-  // 因此这里的 window.bytedesk 已是新创建的浮窗实例。
-  useEffect(() => {
-    if (renderMode !== 'floating' || !pendingShowFloatingChatRef.current) {
-      return;
-    }
-
-    pendingShowFloatingChatRef.current = false;
-
-    const target = getBytedeskRuntime();
-    if (!target || typeof target.showChat !== 'function') {
-      return;
-    }
-
-    target.showChat({
-      htmlUrl: config.htmlUrl || chatHtmlBaseUrl,
-      chatConfig: {
-        ...(config.chatConfig || {}),
-        mode: config.theme?.mode || themeMode || 'light',
-        themeMode: themePreference,
-      } as any,
-    });
-  }, [renderMode, config.htmlUrl, config.chatConfig, config.theme, themeMode, themePreference, chatHtmlBaseUrl]);
 
   const handleBubbleSwitchModeChange = (nextMode: BubbleSwitchModeSelection) => {
     setSelectedBubbleSwitchMode(nextMode);
@@ -943,31 +915,19 @@ const BasicDemo = ({
       type: 'primary' as const,
       handler: () => {
         if (renderMode === 'inline') {
-          getBytedeskRuntime()?.destroy?.();
+          // 内联 -> 弹窗：SDK 原地切换（不销毁实例、不重载页面）
           setIsInviteDialogVisible(false);
           onInlineDemoVisibilityChange(false);
-          setLastActionApiHint('bytedesk.destroy() + bytedesk.showChat()');
-          window.setTimeout(() => {
-            (window as any).bytedesk?.showChat({
-              htmlUrl: config.htmlUrl || chatHtmlBaseUrl,
-              chatConfig: {
-                ...(config.chatConfig || {}),
-                mode: config.theme?.mode || themeMode || 'light',
-                themeMode: themePreference,
-              } as any,
-            });
-          }, 0);
+          getBytedeskRuntime()?.applyViewMode?.('floating');
+          setLastActionApiHint('bytedesk.applyViewMode("floating")');
           return;
         }
 
-        const chatConfigWithTheme = {
-          ...(config.chatConfig || {}),
-          mode: config.theme?.mode || themeMode || 'light',
-          themeMode: themePreference
-        };
+        // 直接复用 config.chatConfig（其中已包含 mode / themeMode），与适配器 setConfig(replaceChatConfig)
+        // 使用的配置来源保持一致；否则两处 chatConfig 不一致会导致 iframe URL 在切换后被判定为变化而重载
         (window as any).bytedesk?.showChat({
           htmlUrl: config.htmlUrl || chatHtmlBaseUrl,
-          chatConfig: chatConfigWithTheme as any
+          chatConfig: config.chatConfig as any
         });
         setLastActionApiHint(`bytedesk.showChat({ htmlUrl: "${config.htmlUrl || chatHtmlBaseUrl}", chatConfig: { ${chatConfigHint}, mode: "${config.theme?.mode || themeMode || 'light'}", themeMode: "${themePreference}" } })`);
       }
@@ -1277,7 +1237,7 @@ const BasicDemo = ({
         </Space>
       </Card>
 
-      <Card title={localizedCopy.embedCodeTitle} style={{ marginTop: 16 }}>
+      <Card title={localizedCopy.embedCodeTitle}>
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
             {localizedCopy.embedCodeDescription}
@@ -1291,7 +1251,7 @@ const BasicDemo = ({
         </Space>
       </Card>
 
-      <Card title={localizedCopy.vanillaJsEmbedCodeTitle} style={{ marginTop: 16 }}>
+      <Card title={localizedCopy.vanillaJsEmbedCodeTitle}>
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
             {localizedCopy.vanillaJsEmbedCodeDescription}
@@ -1306,10 +1266,9 @@ const BasicDemo = ({
       </Card>
 
       <BytedeskReact
-        key={renderMode}
         {...config}
         mode={renderMode}
-        inlineConfig={renderMode === 'inline' ? { autoShow: true, mode: 'fixed-right', width: 420 } : undefined}
+        inlineConfig={fixedRightInlineConfig}
         onInit={handleInit}
       />
 

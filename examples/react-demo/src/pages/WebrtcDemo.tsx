@@ -135,6 +135,14 @@ const WebrtcDemo = ({
     return `${htmlBaseUrl}/webrtc?${params.toString()}`;
   }, [callMode, htmlBaseUrl, isAnonymousMode, locale, selectedChatProfile, selectedUser, themeMode]);
 
+  /** 设备检测页 URL：路由 basename 为 /webrtc，完整路径为 /webrtc/device-check */
+  const deviceCheckUrl = useMemo(() => {
+    const params = new URLSearchParams();
+    params.append('lang', locale);
+    params.append('mode', String(themeMode || 'light'));
+    return `${htmlBaseUrl}/webrtc/device-check?${params.toString()}`;
+  }, [htmlBaseUrl, locale, themeMode]);
+
   const chatConfigHint = formatChatConfigQuery(selectedChatProfile.chatConfig);
   const currentUrlParamMap = useMemo(() => new URL(sampleUrl).searchParams, [sampleUrl]);
   const urlParamRows = useMemo(
@@ -236,6 +244,11 @@ const WebrtcDemo = ({
             >
               {messages.common.buttons.openInNewTab}
             </Button>
+            <Button
+              onClick={() => window.open(deviceCheckUrl, '_blank', 'width=420,height=680,resizable=yes,scrollbars=yes')}
+            >
+              {m.buttons.deviceCheck}
+            </Button>
           </Space>
           {isRobotMode && (
             <Alert type="warning" showIcon title={m.modeLimitNotice} />
@@ -332,7 +345,7 @@ const WebrtcDemo = ({
         </Space>
       </Card>
 
-      <Card title={vanillaJsEmbedCodeCopy.title} style={{ marginTop: 16 }}>
+      <Card title={vanillaJsEmbedCodeCopy.title}>
         <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
           <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>
             {vanillaJsEmbedCodeCopy.description}
