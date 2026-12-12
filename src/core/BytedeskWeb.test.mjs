@@ -7,7 +7,7 @@ import ts from 'typescript';
 
 const modulePath = path.resolve(process.cwd(), 'src/core/BytedeskWeb.ts');
 
-const loadTsModule = async (filePath) => {
+const loadTsModule = async (filePath, embedPolicy) => {
   const source = await fs.readFile(filePath, 'utf8');
   const transpiled = ts.transpileModule(source, {
     compilerOptions: {
@@ -40,8 +40,17 @@ const loadTsModule = async (filePath) => {
         POST_MESSAGE_WINDOW_DRAG_END: 'drag_end',
         POST_MESSAGE_TOGGLE_VIEW_MODE: 'TOGGLE_VIEW_MODE',
         POST_MESSAGE_VIEW_MODE_CHANGED: 'VIEW_MODE_CHANGED',
+        POST_MESSAGE_HISTORY_BUTTON_SYNC: 'HISTORY_BUTTON_SYNC',
+        POST_MESSAGE_WINDOW_CONTROLS_SYNC: 'WINDOW_CONTROLS_SYNC',
+        POST_MESSAGE_TOGGLE_CENTER_MAXIMIZE: 'TOGGLE_CENTER_MAXIMIZE',
+        POST_MESSAGE_CENTER_MAXIMIZE_CHANGED: 'CENTER_MAXIMIZE_CHANGED',
         URL_PARAM_VIEW_MODE: 'viewMode',
         URL_PARAM_TOGGLE_VIEW_MODE_BUTTON: 'toggleViewModeButton',
+        URL_PARAM_HISTORY_BUTTON: 'historyButton',
+        URL_PARAM_CENTER_MAXIMIZE_BUTTON: 'centerMaximizeButton',
+        URL_PARAM_MAXIMIZE_BUTTON: 'maximizeButton',
+        URL_PARAM_MINIMIZE_BUTTON: 'minimizeButton',
+        URL_PARAM_CLOSE_BUTTON: 'closeButton',
       };
     }
 
@@ -69,6 +78,13 @@ const loadTsModule = async (filePath) => {
         serializeBrowseConfig() {
           return undefined;
         },
+      };
+    }
+
+    if (specifier === './embedDomainPolicy') {
+      return embedPolicy || {
+        embedPolicyKey: () => null,
+        checkEmbedPolicy: async () => true,
       };
     }
 
@@ -136,10 +152,14 @@ const loadTsModule = async (filePath) => {
   return module.exports;
 };
 
-const createInstance = async () => {
-  const mod = await loadTsModule(modulePath);
+const createInstance = async (embedPolicy) => {
+  const mod = await loadTsModule(modulePath, embedPolicy);
   const BytedeskWeb = mod.default;
   const instance = Object.create(BytedeskWeb.prototype);
+  instance.allowedEmbedPolicyKey = null;
+  instance.embedPolicyRevision = 0;
+  instance.embedInitStarted = false;
+  instance.embedInitFinished = false;
   instance.config = {
     locale: 'zh-cn',
     chatConfig: {
@@ -154,6 +174,53 @@ const createInstance = async () => {
   };
   return instance;
 };
+
+test('denied embed policy prevents visitor initialization and widget creation', async () => {
+  global.window = { location: { hostname: 'blocked.example' } };
+  const instance = await createInstance({
+    embedPolicyKey: (config) => config.chatConfig.sid,
+    checkEmbedPolicy: async () => false,
+  });
+  instance._initVisitor = () => { throw new Error('visitor initialized'); };
+  instance.createBubble = () => { throw new Error('widget created'); };
+  await instance.init();
+  assert.equal(instance.allowedEmbedPolicyKey, null);
+});
+
+test('changing targets waits for permission and ignores stale decisions', async () => {
+  global.window = { location: { hostname: 'host.example' } };
+  let resolveFirst;
+  const first = new Promise((resolve) => { resolveFirst = resolve; });
+  const instance = await createInstance({
+    embedPolicyKey: (config) => config.chatConfig.sid,
+    checkEmbedPolicy: (config) => config.chatConfig.sid === 'first' ? first : Promise.resolve(false),
+  });
+  instance.allowedEmbedPolicyKey = instance.config.chatConfig.sid;
+  instance.embedInitStarted = true;
+  instance.embedInitFinished = true;
+  instance.setConfig({ chatConfig: { org: 'org', t: '1', sid: 'first' } });
+  instance.setConfig({ chatConfig: { org: 'org', t: '1', sid: 'second' } });
+  resolveFirst(true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(instance.config.chatConfig.sid, 'df_wg_uid');
+});
+
+test('returning to the current target cancels a pending target change', async () => {
+  global.window = { location: { hostname: 'host.example' } };
+  let resolvePolicy;
+  const instance = await createInstance({
+    embedPolicyKey: (config) => config.chatConfig.sid,
+    checkEmbedPolicy: () => new Promise((resolve) => { resolvePolicy = resolve; }),
+  });
+  instance.allowedEmbedPolicyKey = instance.config.chatConfig.sid;
+  instance.embedInitStarted = true;
+  instance.embedInitFinished = true;
+  instance.setConfig({ chatConfig: { org: 'org', t: '1', sid: 'new' } });
+  instance.setConfig({ chatConfig: { org: 'org', t: '1', sid: 'df_wg_uid' } });
+  resolvePolicy(true);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  assert.equal(instance.config.chatConfig.sid, 'df_wg_uid');
+});
 
 test('mergeConfig replaces chatConfig snapshot when replaceChatConfig option is enabled', async () => {
   const instance = await createInstance();
@@ -205,6 +272,8 @@ test('minimizeWindow hides default floating ui and restores the same window from
   const appendedNodes = [];
 
   global.document = {
+    addEventListener() {},
+    removeEventListener() {},
     body: {
       appendChild(node) {
         appendedNodes.push(node);
@@ -314,6 +383,8 @@ test('minimized bar prefers custom configured text over locale default', async (
   const appendedNodes = [];
 
   global.document = {
+    addEventListener() {},
+    removeEventListener() {},
     body: {
       appendChild(node) {
         appendedNodes.push(node);
@@ -421,6 +492,8 @@ test('minimized bar restores existing window without recreating chat window', as
   const appendedNodes = [];
 
   global.document = {
+    addEventListener() {},
+    removeEventListener() {},
     body: {
       appendChild(node) {
         appendedNodes.push(node);
@@ -750,9 +823,9 @@ test('handleToggleViewModeRequest: default switches first, then notifies the hos
 
   assert.deepEqual(order, ['host:inline:inline'], 'host callback observes the already-switched mode');
   assert.equal(h.instance.config.mode, 'inline');
-  assert.equal(posted.length, 1, 'iframe is notified exactly once');
-  assert.equal(posted[0].type, 'VIEW_MODE_CHANGED');
-  assert.equal(posted[0].mode, 'inline');
+  const viewModeMessages = posted.filter((message) => message.type === 'VIEW_MODE_CHANGED');
+  assert.equal(viewModeMessages.length, 1, 'iframe receives one view-mode notification');
+  assert.equal(viewModeMessages[0].mode, 'inline');
   assert.equal(h.iframe.srcAssignments, 0, 'iframe is notified without reload');
   h.cleanup();
 });
@@ -845,5 +918,287 @@ test('refreshChatIframeUrl ignores query param order differences', async () => {
   h.instance.refreshChatIframeUrl();
 
   assert.equal(h.iframe.srcAssignments, 0, 'param order alone must not trigger a reload');
+  h.cleanup();
+});
+
+// ---------------------------------------------------------------------------
+// showHistoryButton：运行时原地同步（不重载 iframe）
+// ---------------------------------------------------------------------------
+
+const createHistoryButtonHarness = async () => {
+  const h = await createViewModeHarness({ mode: 'floating' });
+  const postedMessages = [];
+  h.iframe.contentWindow.postMessage = (message, targetOrigin) => {
+    postedMessages.push({ message, targetOrigin });
+  };
+  // 与 generateChatUrl 默认 stub 保持一致，供 targetOrigin 派生使用
+  h.iframe._src = 'https://demo.test/chat?org=df_org_uid';
+  return { ...h, postedMessages };
+};
+
+test('generateChatUrl serializes showHistoryButton into the historyButton url param (default hidden)', async () => {
+  const instance = await createInstance();
+  instance.config = { ...instance.config, htmlUrl: 'https://demo.test', chatConfig: {} };
+
+  instance.config.showHistoryButton = undefined;
+  const hiddenUrl = new URL(instance.generateChatUrl());
+  assert.equal(hiddenUrl.searchParams.get('historyButton'), '0');
+
+  instance.config.showHistoryButton = true;
+  const visibleUrl = new URL(instance.generateChatUrl());
+  assert.equal(visibleUrl.searchParams.get('historyButton'), '1');
+});
+
+test('setConfig({ showHistoryButton }) posts HISTORY_BUTTON_SYNC to the iframe with a derived targetOrigin and does not reload it', async () => {
+  const h = await createHistoryButtonHarness();
+  h.instance.refreshChatIframeUrl = () => {
+    throw new Error('showHistoryButton-only update must not reload the iframe');
+  };
+
+  h.instance.setConfig({ showHistoryButton: true });
+
+  assert.equal(h.instance.config.showHistoryButton, true);
+  assert.equal(h.iframe.srcAssignments, 0);
+  assert.equal(h.postedMessages.length, 1);
+  assert.equal(h.postedMessages[0].message.type, 'HISTORY_BUTTON_SYNC');
+  assert.equal(h.postedMessages[0].message.visible, true);
+  assert.equal(h.postedMessages[0].targetOrigin, 'https://demo.test');
+  h.cleanup();
+});
+
+test('setConfig({ showHistoryButton: false }) syncs hidden state without reloading the iframe', async () => {
+  const h = await createHistoryButtonHarness();
+
+  h.instance.setConfig({ showHistoryButton: false });
+
+  assert.equal(h.iframe.srcAssignments, 0);
+  assert.equal(h.postedMessages[0].message.visible, false);
+  h.cleanup();
+});
+
+test('setConfig does not send HISTORY_BUTTON_SYNC when showHistoryButton is not part of the update', async () => {
+  const h = await createHistoryButtonHarness();
+
+  h.instance.setConfig({ placement: 'bottom-left' });
+
+  assert.equal(h.postedMessages.length, 0);
+  h.cleanup();
+});
+
+test('setConfig sends HISTORY_BUTTON_SYNC even when combined with a display-mode change', async () => {
+  const h = await createHistoryButtonHarness();
+  h.instance.refreshChatIframeUrl = () => {};
+  h.instance.updateChatWindowLayout = () => {};
+  h.instance.config.inlineConfig = { autoShow: true, mode: 'fixed-right', width: 420 };
+
+  h.instance.setConfig({ mode: 'inline', showHistoryButton: true });
+
+  assert.equal(h.instance.config.mode, 'inline');
+  assert.ok(
+    h.postedMessages.some((entry) => entry.message.type === 'HISTORY_BUTTON_SYNC' && entry.message.visible === true),
+    'history sync must be sent before the mode-change early return',
+  );
+  h.cleanup();
+});
+
+test('setConfig falls back to wildcard targetOrigin when the iframe src cannot be parsed as http(s)', async () => {
+  const h = await createHistoryButtonHarness();
+  h.iframe._src = 'about:blank';
+
+  h.instance.setConfig({ showHistoryButton: true });
+
+  assert.equal(h.postedMessages[0].targetOrigin, '*');
+  h.cleanup();
+});
+
+test('refreshChatIframeUrl ignores historyButton-only differences so a later setConfig does not reload the iframe', async () => {
+  const h = await createViewModeHarness({ mode: 'floating' });
+  // iframe 以 historyButton=0 加载；宿主切换显隐后 generateChatUrl 产出 historyButton=1，其余参数相同
+  h.iframe._src = 'https://demo.test/chat?org=df_org_uid&historyButton=0';
+  h.instance.generateChatUrl = () => 'https://demo.test/chat?org=df_org_uid&historyButton=1';
+
+  h.instance.refreshChatIframeUrl();
+
+  assert.equal(h.iframe.srcAssignments, 0, 'historyButton-only diff must not reassign iframe.src');
+  h.cleanup();
+});
+
+test('generateChatUrl hides new-tab maximize by default and honors explicit visibility options', async () => {
+  const instance = await createInstance();
+  instance.config = {
+    ...instance.config,
+    htmlUrl: 'https://demo.test',
+    chatConfig: {},
+  };
+
+  const defaultUrl = new URL(instance.generateChatUrl());
+  for (const name of ['centerMaximizeButton', 'minimizeButton', 'closeButton']) {
+    assert.equal(defaultUrl.searchParams.get(name), '1', `${name} should be visible by default`);
+  }
+  assert.equal(defaultUrl.searchParams.get('maximizeButton'), '0');
+
+  instance.config.showMaximizeButton = true;
+  assert.equal(new URL(instance.generateChatUrl()).searchParams.get('maximizeButton'), '1');
+
+  instance.config = {
+    ...instance.config,
+    showCenterMaximizeButton: false,
+    showMaximizeButton: false,
+    showMinimizeButton: false,
+    showCloseButton: false,
+  };
+  const hiddenUrl = new URL(instance.generateChatUrl());
+  for (const name of ['centerMaximizeButton', 'maximizeButton', 'minimizeButton', 'closeButton']) {
+    assert.equal(hiddenUrl.searchParams.get(name), '0', `${name} should honor its config option`);
+  }
+
+  instance.config.mode = 'inline';
+  const inlineUrl = new URL(instance.generateChatUrl());
+  assert.equal(inlineUrl.searchParams.get('centerMaximizeButton'), '0');
+});
+
+test('setConfig syncs window control visibility without reloading the iframe', async () => {
+  const h = await createHistoryButtonHarness();
+  h.instance.refreshChatIframeUrl = () => {
+    throw new Error('window control visibility updates must not reload the iframe');
+  };
+
+  h.instance.setConfig({
+    showCenterMaximizeButton: false,
+    showMaximizeButton: false,
+    showMinimizeButton: false,
+    showCloseButton: false,
+  });
+
+  assert.equal(h.iframe.srcAssignments, 0);
+  assert.equal(h.postedMessages.length, 1);
+  assert.equal(h.postedMessages[0].message.type, 'WINDOW_CONTROLS_SYNC');
+  assert.deepEqual(
+    {
+      centerMaximizeButton: h.postedMessages[0].message.centerMaximizeButton,
+      maximizeButton: h.postedMessages[0].message.maximizeButton,
+      minimizeButton: h.postedMessages[0].message.minimizeButton,
+      closeButton: h.postedMessages[0].message.closeButton,
+    },
+    {
+      centerMaximizeButton: false,
+      maximizeButton: false,
+      minimizeButton: false,
+      closeButton: false,
+    },
+  );
+  h.instance.setConfig({ showMaximizeButton: true });
+  assert.equal(h.iframe.srcAssignments, 0);
+  assert.equal(h.postedMessages[1].message.type, 'WINDOW_CONTROLS_SYNC');
+  assert.equal(h.postedMessages[1].message.maximizeButton, true);
+  h.cleanup();
+});
+
+test('toggleCenterMaximize reuses the same iframe and restores the original window geometry', async () => {
+  const h = await createViewModeHarness({ mode: 'floating' });
+  const initialGeometry = {
+    left: 'auto',
+    top: 'auto',
+    right: '20px',
+    bottom: '20px',
+    width: '420px',
+    height: '600px',
+    borderRadius: '12px',
+    zIndex: '10000',
+  };
+  const toCamelCase = (name) => name.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+  h.windowElement.style = {
+    ...initialGeometry,
+    transition: '',
+    getPropertyValue(name) {
+      return this[toCamelCase(name)] || '';
+    },
+    setProperty(name, value) {
+      this[toCamelCase(name)] = value;
+    },
+    removeProperty(name) {
+      delete this[toCamelCase(name)];
+    },
+  };
+  h.instance.config.window = {
+    centerMaxWidth: 700,
+    centerMaxHeight: 700,
+    zIndex: 20000,
+  };
+  h.instance.config.animation = { duration: 250, type: 'ease-in-out' };
+  h.windowElement.getBoundingClientRect = () => h.windowElement.style.width === '700px'
+    ? { left: 162, top: 38, width: 700, height: 692 }
+    : { left: 584, top: 148, width: 420, height: 600 };
+  const animations = [];
+  h.windowElement.animate = (frames, options) => {
+    const animation = { frames, options, cancelled: false, cancel() { this.cancelled = true; } };
+    animations.push(animation);
+    return animation;
+  };
+  const originalIframe = h.windowElement.querySelector('iframe');
+  const postedMessages = [];
+  originalIframe.contentWindow.postMessage = (message) => postedMessages.push(message);
+  let openCalls = 0;
+  global.window.open = () => {
+    openCalls += 1;
+  };
+  const stateChanges = [];
+  h.instance.config.onCenterMaximizeChange = (maximized) => stateChanges.push(maximized);
+
+  h.instance.toggleCenterMaximize();
+
+  assert.equal(h.instance.windowState, 'center-maximized');
+  assert.equal(h.windowElement.style.width, '700px');
+  assert.equal(h.windowElement.style.height, '692px');
+  assert.equal(animations.length, 1);
+  assert.equal(animations[0].frames[0].transform, 'translate(422px, 110px) scale(0.6, 0.8670520231213873)');
+  assert.equal(animations[0].frames[1].transform, 'none');
+  assert.equal(animations[0].options.duration, 250);
+  assert.equal(animations[0].options.easing, 'ease-in-out');
+  assert.equal(h.windowElement.querySelector('iframe'), originalIframe);
+  assert.equal(h.iframe.srcAssignments, 0);
+  assert.equal(openCalls, 0);
+  assert.ok(h.instance.centerMaximizeOverlay?.parentElement, 'the overlay should be mounted while maximized');
+  assert.equal(postedMessages[0].type, 'CENTER_MAXIMIZE_CHANGED');
+  assert.equal(postedMessages[0].maximized, true);
+
+  h.instance.toggleCenterMaximize();
+
+  assert.equal(h.instance.windowState, 'normal');
+  assert.equal(animations.length, 2);
+  assert.equal(animations[0].cancelled, true);
+  assert.equal(animations[1].frames[0].transform, 'translate(-422px, -110px) scale(1.6666666666666667, 1.1533333333333333)');
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(initialGeometry).map((key) => [key, h.windowElement.style[key]])),
+    initialGeometry,
+  );
+  assert.equal(h.iframe.srcAssignments, 0);
+  assert.equal(openCalls, 0);
+  assert.equal(h.instance.centerMaximizeOverlay, null);
+  assert.deepEqual(stateChanges, [true, false]);
+  assert.deepEqual(
+    postedMessages.map(({ type, maximized }) => [type, maximized]),
+    [
+      ['CENTER_MAXIMIZE_CHANGED', true],
+      ['CENTER_MAXIMIZE_CHANGED', false],
+    ],
+  );
+  h.cleanup();
+});
+
+test('center maximize skips window animation when disabled or reduced motion is requested', async () => {
+  const h = await createViewModeHarness();
+  let animationCalls = 0;
+  h.windowElement.animate = () => { animationCalls += 1; };
+  h.instance.config.animation.enabled = false;
+  let applied = 0;
+
+  h.instance.animateCenterMaximizeTransition(h.windowElement, () => { applied += 1; });
+  h.instance.config.animation.enabled = true;
+  global.window.matchMedia = () => ({ matches: true });
+  h.instance.animateCenterMaximizeTransition(h.windowElement, () => { applied += 1; });
+
+  assert.equal(applied, 2);
+  assert.equal(animationCalls, 0);
   h.cleanup();
 });

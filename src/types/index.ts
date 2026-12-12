@@ -46,6 +46,9 @@ export interface TabsConfig {
 export interface WindowConfig {
   width?: number; // 窗口宽度
   height?: number; // 窗口高度
+  centerMaxWidth?: number; // “居中放大”后的窗口最大宽度（px），默认撑满视口并四周留白
+  centerMaxHeight?: number; // “居中放大”后的窗口最大高度（px），默认撑满视口并四周留白
+  zIndex?: number; // “居中放大”时遮罩与窗口的基准层级（窗口 = zIndex + 1），默认 10002
 }
 
 export interface MinimizedBarConfig {
@@ -205,6 +208,34 @@ export interface BytedeskConfig {
    * 仅在嵌入宿主（window.parent !== window）时生效。
    */
   showToggleViewModeButton?: boolean; // 是否显示切换显示模式按钮
+  /**
+   * 是否在 ChatHeader 左侧显示“历史会话”按钮（打开左侧抽屉，可查看历史会话消息或新建会话）。
+   * 默认 false（不显示）。
+   * 支持运行时通过 setConfig({ showHistoryButton }) 原地同步到已打开的聊天窗口，不会重载 iframe。
+   */
+  showHistoryButton?: boolean; // 是否显示历史会话按钮
+  /**
+   * 是否在 ChatHeader 显示“居中放大”按钮：点击后在当前宿主页面内将聊天窗口居中放大
+   *（不新开浏览器 tab、不重载聊天页面），再次点击恢复到原来的位置和大小。
+   * 仅在嵌入宿主（window.parent !== window）的弹窗（floating）模式下生效。
+   * 默认 true（显示）。支持运行时通过 setConfig({ showCenterMaximizeButton }) 原地同步，不重载 iframe。
+   */
+  showCenterMaximizeButton?: boolean; // 是否显示“居中放大”按钮
+  /**
+   * 是否在 ChatHeader 显示“最大化”按钮：点击后在新的浏览器 tab 中打开聊天页面。
+   * 默认 false（隐藏）。支持运行时通过 setConfig 原地同步。
+   */
+  showMaximizeButton?: boolean; // 是否显示“最大化（新标签页打开）”按钮
+  /**
+   * 是否在 ChatHeader 显示“最小化”按钮。默认 true（显示）。
+   * 支持运行时通过 setConfig 原地同步。
+   */
+  showMinimizeButton?: boolean; // 是否显示“最小化”按钮
+  /**
+   * 是否在 ChatHeader 显示“关闭”按钮。默认 true（显示）。
+   * 支持运行时通过 setConfig 原地同步。
+   */
+  showCloseButton?: boolean; // 是否显示“关闭”按钮
   inviteConfig?: InviteConfig; // 邀请配置
   tabsConfig?: TabsConfig; // 标签配置
   bubbleConfig?: BubbleConfig; // 气泡配置
@@ -246,6 +277,12 @@ export interface BytedeskConfig {
    * 未提供 onToggleViewMode 时，无论此值如何，均由 SDK 自行切换。
    */
   handleViewModeSwitchInternally?: boolean; // 是否由 SDK 内部处理显示模式切换
+  /**
+   * “居中放大”状态变化回调。点击 ChatHeader 的“居中放大”按钮、点击遮罩空白处、
+   * 或宿主直接调用 toggleCenterMaximize() 导致状态变化时触发。
+   * maximized: true = 已在当前页面内居中放大；false = 已恢复到原位置和大小
+   */
+  onCenterMaximizeChange?: (maximized: boolean) => void; // 居中放大状态变化回调
 }
 
 export type Language = 'zh-cn' | 'zh-tw' | 'en' | 'ja' | 'ja-jp' | 'ko' | 'ko-kr' | 'vi-vn' | 'ms-my' | 'es-es' | 'fr-fr';

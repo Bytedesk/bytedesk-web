@@ -305,6 +305,80 @@ this is a breaking change for such hosts, who must opt in explicitly:
 | `onToggleViewMode` | `(nextMode: 'floating' \| 'inline') => void` | — | Called after the SDK switched (or instead of switching, see below) |
 | `handleViewModeSwitchInternally` | `boolean` | `true` | `false` = SDK never switches on its own; the host must handle `onToggleViewMode` |
 
+## Chat window controls
+
+The embedded chat header shows a **center maximize** button by default. It enlarges the
+existing chat window in the center of the current host page, with a dimmed backdrop; it
+does not open a browser tab or reload the iframe. Click the button again or the backdrop
+to restore the window's previous size and position.
+The window animates between the two layouts using `animation.duration` and `animation.type`;
+set `animation.enabled` to `false` or enable reduced motion to skip the animation.
+
+The existing **maximize** button opens a standalone chat page in a new tab and is hidden
+by default. The minimize and close buttons remain visible by default. Each control can be
+configured independently, and runtime changes are synchronized to an open iframe without
+a reload:
+
+```tsx
+<BytedeskReact
+  showCenterMaximizeButton={false}
+  showMaximizeButton={true}
+  showMinimizeButton={true}
+  showCloseButton={true}
+  chatConfig={{ org: 'df_org_uid', t: '2', sid: 'df_rt_uid' }}
+/>
+```
+
+```ts
+bytedesk.setConfig({ showCenterMaximizeButton: true });
+bytedesk.setConfig({ showCloseButton: false });
+bytedesk.toggleCenterMaximize(); // center / restore the current window in place
+```
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `showCenterMaximizeButton` | `boolean` | `true` | Show the in-page center/restore button; not available in inline mode |
+| `showMaximizeButton` | `boolean` | `false` | Show the existing button that opens the standalone page in a new tab |
+| `showMinimizeButton` | `boolean` | `true` | Show the minimize button |
+| `showCloseButton` | `boolean` | `true` | Show the close button |
+| `window.centerMaxWidth` / `window.centerMaxHeight` | `number` | viewport size | Optional maximum dimensions for the centered window |
+| `window.zIndex` | `number` | `10002` | Backdrop z-index while centered; chat window uses the next z-index |
+| `onCenterMaximizeChange` | `(maximized: boolean) => void` | — | Notifies the host when the window is centered or restored |
+
+## Conversation history drawer
+
+`showHistoryButton` adds a menu button on the **left** of the chat header. Clicking it opens a
+left-side drawer listing the visitor's conversations in the current organization, with a
+**New conversation** button on top. It is **hidden by default** and works in every display
+mode (floating bubble and inline).
+
+```tsx
+<BytedeskReact
+  showHistoryButton
+  chatConfig={{ org: 'df_org_uid', t: '2', sid: 'df_rt_uid' }}
+/>
+```
+
+Selecting a conversation shows its messages **read-only** in the chat area (with a
+"Back to current conversation" bar). Viewing history does not send read receipts, does not
+change the conversation status, and does not close the current one. The drawer lists each
+conversation individually (not merged by topic), so newly created ones appear as separate
+entries. **New conversation** creates a fresh thread for the same entry (organization, type
+and target) and starts with a clean AI context; the previous conversation is not closed.
+
+The visibility can be toggled at runtime **in place** — the SDK posts a message to the
+already-open iframe instead of reloading it, so the draft and messages are preserved:
+
+```ts
+// Works for plain JS, React, Vue and Svelte hosts alike
+bytedesk.setConfig({ showHistoryButton: true });
+bytedesk.setConfig({ showHistoryButton: false }); // also closes the drawer if open
+```
+
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `showHistoryButton` | `boolean` | `false` | Show the left-side conversation history button in the chat header; supports runtime in-place updates |
+
 ### Available Methods
 
 ```bash

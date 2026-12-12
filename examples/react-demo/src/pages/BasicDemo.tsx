@@ -171,6 +171,14 @@ const BasicDemo = ({
   const [entryButtonTextOverride, setEntryButtonTextOverride] = useState<string | null>(null);
   const [areEntryButtonsVisible, setAreEntryButtonsVisible] = useState<boolean>(true);
   const [isToggleViewModeButtonVisible, setIsToggleViewModeButtonVisible] = useState<boolean>(true);
+  const [windowControlsVisibility, setWindowControlsVisibility] = useState({
+    showCenterMaximizeButton: true,
+    showMaximizeButton: false,
+    showMinimizeButton: true,
+    showCloseButton: true,
+  });
+  // 历史会话按钮：默认隐藏，演示 SDK 参数 showHistoryButton 的运行时原地切换
+  const [isHistoryButtonVisible, setIsHistoryButtonVisible] = useState<boolean>(false);
   const [qrCodeImageUrl, setQrCodeImageUrl] = useState<string>('https://www.weiyuai.cn/assets/images/qrcode/wechat.png');
   const [isInviteDialogVisible, setIsInviteDialogVisible] = useState<boolean>(false);
   const [isCustomTitleEnabled, setIsCustomTitleEnabled] = useState<boolean>(false);
@@ -314,6 +322,8 @@ const BasicDemo = ({
     autoPopup: false,
     draggable: draggableEnabled,
     showToggleViewModeButton: isToggleViewModeButtonVisible,
+    ...windowControlsVisibility,
+    showHistoryButton: isHistoryButtonVisible,
     inviteConfig: {
       show: false,
       delay: 1000,
@@ -434,6 +444,8 @@ const BasicDemo = ({
       },
       draggable: draggableEnabled,
       showToggleViewModeButton: isToggleViewModeButtonVisible,
+      ...windowControlsVisibility,
+      showHistoryButton: isHistoryButtonVisible,
       onHideChat: renderMode === 'inline'
         ? () => {
             onInlineDemoVisibilityChange(false);
@@ -442,7 +454,7 @@ const BasicDemo = ({
       buttonsConfig: multiSessionButtons,
       onToggleViewMode: handleToggleViewMode,
     }));
-  }, [locale, multiSessionButtons, themeMode, themePreference, messages, selectedChatProfile, selectedUser, isAnonymousMode, isQrCodeParamEnabled, isThreadDetailParamEnabled, isVisitorProfileParamEnabled, isCustomTitleEnabled, isBrowseInfoEnabled, bubbleMessages, selectedBubbleSwitchMode, minimizedBarTextOverride, draggableEnabled, isToggleViewModeButtonVisible, renderMode, onInlineDemoVisibilityChange]);
+  }, [locale, multiSessionButtons, themeMode, themePreference, messages, selectedChatProfile, selectedUser, isAnonymousMode, isQrCodeParamEnabled, isThreadDetailParamEnabled, isVisitorProfileParamEnabled, isCustomTitleEnabled, isBrowseInfoEnabled, bubbleMessages, selectedBubbleSwitchMode, minimizedBarTextOverride, draggableEnabled, isToggleViewModeButtonVisible, windowControlsVisibility, isHistoryButtonVisible, renderMode, onInlineDemoVisibilityChange]);
 
   const handleInit = () => {
     console.log('BytedeskReact initialized BasicDemo');
@@ -757,6 +769,24 @@ const BasicDemo = ({
     setLastActionApiHint(`setConfig({ showToggleViewModeButton: ${nextVisible} })`);
   };
 
+  // 切换 ChatHeader 左侧“历史会话”按钮的可见性（通过 SDK 配置 showHistoryButton 控制）。
+  // 仅调用 setConfig 传单个字段：验证 SDK 原地同步到已打开的 iframe，不重载页面、不丢失草稿
+  const handleToggleHistoryButtonVisibility = () => {
+    const nextVisible = !isHistoryButtonVisible;
+    setIsHistoryButtonVisible(nextVisible);
+    getBytedeskRuntime()?.setConfig?.({ showHistoryButton: nextVisible });
+    setLastActionApiHint(`setConfig({ showHistoryButton: ${nextVisible} })`);
+  };
+
+  const handleWindowControlVisibilityToggle = (
+    key: keyof typeof windowControlsVisibility,
+  ) => {
+    const nextVisible = !windowControlsVisibility[key];
+    setWindowControlsVisibility((previous) => ({ ...previous, [key]: nextVisible }));
+    getBytedeskRuntime()?.setConfig?.({ [key]: nextVisible });
+    setLastActionApiHint(`setConfig({ ${key}: ${nextVisible} })`);
+  };
+
   const handleToggleBubbleVisibility = () => {
     const nextVisible = config.bubbleConfig?.show === false;
     if (nextVisible) {
@@ -994,6 +1024,38 @@ const BasicDemo = ({
         : `切换按钮: ${isToggleViewModeButtonVisible ? '显示中' : '已隐藏'}`,
       type: isToggleViewModeButtonVisible ? 'primary' as const : 'default' as const,
       handler: handleToggleViewModeButtonVisibility
+    },
+    {
+      key: 'toggleHistoryButtonVisibility',
+      label: locale === 'en'
+        ? `History button: ${isHistoryButtonVisible ? 'shown' : 'hidden'}`
+        : `历史会话按钮: ${isHistoryButtonVisible ? '显示中' : '已隐藏'}`,
+      type: isHistoryButtonVisible ? 'primary' as const : 'default' as const,
+      handler: handleToggleHistoryButtonVisibility
+    },
+    {
+      key: 'toggleCenterMaximizeButton',
+      label: `${localizedCopy.centerMaximizeButtonLabel}: ${windowControlsVisibility.showCenterMaximizeButton ? messages.pages.basicDemo.navbarHidden : messages.pages.basicDemo.navbarShown}`,
+      type: windowControlsVisibility.showCenterMaximizeButton ? 'primary' as const : 'default' as const,
+      handler: () => handleWindowControlVisibilityToggle('showCenterMaximizeButton')
+    },
+    {
+      key: 'toggleMaximizeButton',
+      label: `${localizedCopy.maximizeButtonLabel}: ${windowControlsVisibility.showMaximizeButton ? messages.pages.basicDemo.navbarHidden : messages.pages.basicDemo.navbarShown}`,
+      type: windowControlsVisibility.showMaximizeButton ? 'primary' as const : 'default' as const,
+      handler: () => handleWindowControlVisibilityToggle('showMaximizeButton')
+    },
+    {
+      key: 'toggleMinimizeButton',
+      label: `${localizedCopy.minimizeButtonLabel}: ${windowControlsVisibility.showMinimizeButton ? messages.pages.basicDemo.navbarHidden : messages.pages.basicDemo.navbarShown}`,
+      type: windowControlsVisibility.showMinimizeButton ? 'primary' as const : 'default' as const,
+      handler: () => handleWindowControlVisibilityToggle('showMinimizeButton')
+    },
+    {
+      key: 'toggleCloseButton',
+      label: `${localizedCopy.closeButtonLabel}: ${windowControlsVisibility.showCloseButton ? messages.pages.basicDemo.navbarHidden : messages.pages.basicDemo.navbarShown}`,
+      type: windowControlsVisibility.showCloseButton ? 'primary' as const : 'default' as const,
+      handler: () => handleWindowControlVisibilityToggle('showCloseButton')
     },
   ];
 

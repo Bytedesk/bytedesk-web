@@ -167,6 +167,13 @@ const config: BytedeskConfig = {
 - `t`：会话类型，常见值为 `0` 一对一、`1` 工作组、`2` 机器人、`16` 历史会话
 - `sid`：会话 ID，对应客服 UID、工作组 UID、机器人 UID 等
 
+客服、工作组和机器人的服务设置支持嵌入域名白名单，默认关闭。开启后每行填写一个域名，例如
+`example.com` 或 `*.example.com`；通配符匹配子域名，不匹配根域名。保存并发布后生效。
+SDK 初始化和切换接待对象时会请求服务端配置；域名不匹配或配置请求失败时不会显示组件，
+并在浏览器控制台输出错误。请先升级服务端再升级 SDK。
+
+此检查仅控制 SDK 的显示，不能防止用户修改客户端代码或直接调用接口，不应作为访问控制或安全边界。
+
 ### 4. 推荐接入示例
 
 正式环境一般至少会补齐以下几类配置：
@@ -391,6 +398,65 @@ SDK 复用同一个 `<iframe>`，只重排外层容器布局，因此对话上�
 | `showToggleViewModeButton` | `boolean` | `false` | 是否在聊天导航栏显示切换按钮（仅 iframe 嵌入时生效） |
 | `onToggleViewMode` | `(nextMode: 'floating' \| 'inline') => void` | — | SDK 切换完成后调用（或代替切换，见下） |
 | `handleViewModeSwitchInternally` | `boolean` | `true` | `false` = SDK 不自行切换，由宿主处理 `onToggleViewMode` |
+
+## 聊天窗口控制按钮
+
+嵌入式聊天导航栏默认显示**居中放大**按钮。点击后，SDK 会在当前宿主页面内将同一个聊天窗口居中放大，并显示半透明遮罩；不会新建浏览器 Tab，也不会重新加载 iframe。再次点击按钮或遮罩空白处即可恢复窗口原先的位置和大小。
+
+窗口放大和恢复时会播放过渡动画，可通过 `animation.duration` 和 `animation.type` 配置；设置 `animation.enabled: false` 或启用系统减少动态效果时不播放动画。
+
+原有的**最大化**按钮会在新 Tab 中打开独立聊天页面，默认隐藏；最小化和关闭按钮默认显示。各按钮可以分别配置显隐；运行时修改会同步到已打开的 iframe，不会重新加载页面：
+
+```tsx
+<BytedeskReact
+  showCenterMaximizeButton={false}
+  showMaximizeButton={true}
+  showMinimizeButton={true}
+  showCloseButton={true}
+  chatConfig={{ org: 'df_org_uid', t: '2', sid: 'df_rt_uid' }}
+/>
+```
+
+```ts
+bytedesk.setConfig({ showCenterMaximizeButton: true });
+bytedesk.setConfig({ showCloseButton: false });
+bytedesk.toggleCenterMaximize(); // 在当前页面内居中放大/恢复
+```
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `showCenterMaximizeButton` | `boolean` | `true` | 是否显示页面内居中放大/恢复按钮；内联模式下不显示 |
+| `showMaximizeButton` | `boolean` | `false` | 是否显示原有的最大化按钮（在新 Tab 打开独立页面） |
+| `showMinimizeButton` | `boolean` | `true` | 是否显示最小化按钮 |
+| `showCloseButton` | `boolean` | `true` | 是否显示关闭按钮 |
+| `window.centerMaxWidth` / `window.centerMaxHeight` | `number` | 视口大小 | 可选，限制居中放大窗口的最大宽高 |
+| `window.zIndex` | `number` | `10002` | 居中放大遮罩层级；聊天窗口层级为此值加一 |
+| `onCenterMaximizeChange` | `(maximized: boolean) => void` | — | 窗口居中放大或恢复时通知宿主 |
+
+## 历史会话抽屉
+
+`showHistoryButton` 在聊天导航栏**左侧**增加一个菜单按钮，点击后从左侧弹出抽屉，逐条列出当前组织下该访客的历史会话，顶部为「新建会话」按钮。**默认隐藏**，浮窗和内嵌模式均可使用。
+
+```tsx
+<BytedeskReact
+  showHistoryButton
+  chatConfig={{ org: 'df_org_uid', t: '2', sid: 'df_rt_uid' }}
+/>
+```
+
+选择某条历史会话后，在当前对话区域**只读**展示该会话消息，并提供「返回当前会话」入口。查看历史不发送已读回执、不改变会话状态、不关闭当前会话。列表按会话逐条展示（不按 topic 合并），新建的会话会作为独立条目出现。「新建会话」以相同入口（组织、类型、接待对象）创建全新会话，并使用全新的 AI 上下文；不会关闭原会话。
+
+显隐支持运行时**原地**切换：SDK 向已打开的 iframe 发送消息，不重载页面，草稿与消息得以保留：
+
+```ts
+// 纯 JS / React / Vue / Svelte 宿主均适用
+bytedesk.setConfig({ showHistoryButton: true });
+bytedesk.setConfig({ showHistoryButton: false }); // 若抽屉已打开也会一并关闭
+```
+
+| 字段 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `showHistoryButton` | `boolean` | `false` | 是否在聊天导航栏左侧显示历史会话按钮；支持运行时原地更新 |
 
 ## 运行时方法
 

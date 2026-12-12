@@ -49,6 +49,24 @@ export const POST_MESSAGE_VIEW_MODE_CHANGED = "VIEW_MODE_CHANGED";
 export const URL_PARAM_VIEW_MODE = "viewMode";
 // URL 参数：是否显示“切换显示模式”按钮（默认显示，传 0/false 隐藏）
 export const URL_PARAM_TOGGLE_VIEW_MODE_BUTTON = "toggleViewModeButton";
+// 历史会话抽屉入口：SDK 宿主原地同步显隐（不重载 iframe），visitor 据此更新 ChatHeader 左侧按钮
+export const POST_MESSAGE_HISTORY_BUTTON_SYNC = "HISTORY_BUTTON_SYNC";
+// URL 参数：是否显示 ChatHeader 左侧“历史会话”按钮（默认隐藏，仅显式 1/true/yes/on 显示）
+export const URL_PARAM_HISTORY_BUTTON = "historyButton";
+// 切换“居中放大”：在当前宿主页面内将聊天窗口居中放大（不新开浏览器 tab），再次点击恢复原尺寸
+export const POST_MESSAGE_TOGGLE_CENTER_MAXIMIZE = "TOGGLE_CENTER_MAXIMIZE";
+// “居中放大”状态已切换：SDK 宿主通知 iframe 当前状态（原地切换，不重载），iframe 据此更新按钮图标
+export const POST_MESSAGE_CENTER_MAXIMIZE_CHANGED = "CENTER_MAXIMIZE_CHANGED";
+// URL 参数：是否显示 ChatHeader“居中放大”按钮（默认显示，传 0/false 隐藏）
+export const URL_PARAM_CENTER_MAXIMIZE_BUTTON = "centerMaximizeButton";
+// URL 参数：是否显示 ChatHeader“最大化（新标签页打开）”按钮（默认显示，传 0/false 隐藏）
+export const URL_PARAM_MAXIMIZE_BUTTON = "maximizeButton";
+// URL 参数：是否显示 ChatHeader“最小化”按钮（默认显示，传 0/false 隐藏）
+export const URL_PARAM_MINIMIZE_BUTTON = "minimizeButton";
+// URL 参数：是否显示 ChatHeader“关闭”按钮（默认显示，传 0/false 隐藏）
+export const URL_PARAM_CLOSE_BUTTON = "closeButton";
+// 窗口控制按钮显隐：SDK 宿主原地同步到 iframe（不重载），payload: { centerMaximizeButton, maximizeButton, minimizeButton, closeButton }
+export const POST_MESSAGE_WINDOW_CONTROLS_SYNC = "WINDOW_CONTROLS_SYNC";
 // 
 export const BYTEDESK_UID = "BYTEDESK_UID";
 export const BYTEDESK_VISITOR_UID = "BYTEDESK_VISITOR_UID";

@@ -28,6 +28,10 @@ declare module 'bytedesk-web/react' {
     autoPopup?: boolean; // 是否自动弹出
     autoPopupDelay?: number; // 自动弹出延迟时间, 单位: 毫秒
     draggable?: boolean; // 是否可拖动
+    showCenterMaximizeButton?: boolean; // 是否显示当前页面内居中放大按钮，默认 true
+    showMaximizeButton?: boolean; // 是否显示在新标签页打开按钮，默认 false
+    showMinimizeButton?: boolean; // 是否显示最小化按钮，默认 true
+    showCloseButton?: boolean; // 是否显示关闭按钮，默认 true
     locale?: string; // 语言
     inviteConfig?: {
       show?: boolean; // 是否显示邀请
@@ -93,6 +97,9 @@ declare module 'bytedesk-web/react' {
     window?: {
       width?: number; // 窗口宽度
       height?: number; // 窗口高度
+      centerMaxWidth?: number; // 居中放大后的窗口最大宽度
+      centerMaxHeight?: number; // 居中放大后的窗口最大高度
+      zIndex?: number; // 居中放大时遮罩的层级
     };
     theme?: {
       mode?: 'light' | 'dark' | 'system'; // 主题模式
@@ -104,6 +111,7 @@ declare module 'bytedesk-web/react' {
     onHideChat?: () => void; // 隐藏聊天回调
     onMessage?: (message: string, type: string) => void; // 消息回调
     onConfigChange?: (config: BytedeskConfig) => void; // 配置变更回调
+    onCenterMaximizeChange?: (maximized: boolean) => void; // 居中放大状态变化回调
     onVisitorInfo?: (uid: string, visitorUid: string) => void; // localStorage 数据回调
   }
 
@@ -140,6 +148,10 @@ declare module 'bytedesk-web/vue' {
     autoPopup?: boolean; // 是否自动弹出
     autoPopupDelay?: number; // 自动弹出延迟时间, 单位: 毫秒
     draggable?: boolean; // 是否可拖动
+    showCenterMaximizeButton?: boolean; // 是否显示当前页面内居中放大按钮，默认 true
+    showMaximizeButton?: boolean; // 是否显示在新标签页打开按钮，默认 false
+    showMinimizeButton?: boolean; // 是否显示最小化按钮，默认 true
+    showCloseButton?: boolean; // 是否显示关闭按钮，默认 true
     locale?: string; // 语言
     inviteConfig?: {
       show?: boolean; // 是否显示邀请
@@ -205,6 +217,9 @@ declare module 'bytedesk-web/vue' {
     window?: {
       width?: number; // 窗口宽度
       height?: number; // 窗口高度
+      centerMaxWidth?: number; // 居中放大后的窗口最大宽度
+      centerMaxHeight?: number; // 居中放大后的窗口最大高度
+      zIndex?: number; // 居中放大时遮罩的层级
     };
     theme?: {
       mode?: 'light' | 'dark' | 'system'; // 主题模式
@@ -216,6 +231,7 @@ declare module 'bytedesk-web/vue' {
     onHideChat?: () => void; // 隐藏聊天回调
     onMessage?: (message: string, type: string) => void; // 消息回调
     onConfigChange?: (config: BytedeskConfig) => void; // 配置变更回调
+    onCenterMaximizeChange?: (maximized: boolean) => void; // 居中放大状态变化回调
     onVisitorInfo?: (uid: string, visitorUid: string) => void; // localStorage 数据回调
   }
 
@@ -252,6 +268,10 @@ declare module 'bytedesk-web/svelte' {
     autoPopup?: boolean; // 是否自动弹出
     autoPopupDelay?: number; // 自动弹出延迟时间, 单位: 毫秒
     draggable?: boolean; // 是否可拖动
+    showCenterMaximizeButton?: boolean; // 是否显示当前页面内居中放大按钮，默认 true
+    showMaximizeButton?: boolean; // 是否显示在新标签页打开按钮，默认 false
+    showMinimizeButton?: boolean; // 是否显示最小化按钮，默认 true
+    showCloseButton?: boolean; // 是否显示关闭按钮，默认 true
     locale?: string; // 语言
     inviteConfig?: {
       show?: boolean; // 是否显示邀请
@@ -317,6 +337,9 @@ declare module 'bytedesk-web/svelte' {
     window?: {
       width?: number; // 窗口宽度
       height?: number; // 窗口高度
+      centerMaxWidth?: number; // 居中放大后的窗口最大宽度
+      centerMaxHeight?: number; // 居中放大后的窗口最大高度
+      zIndex?: number; // 居中放大时遮罩的层级
     };
     theme?: {
       mode?: 'light' | 'dark' | 'system'; // 主题模式
@@ -328,6 +351,7 @@ declare module 'bytedesk-web/svelte' {
     onHideChat?: () => void; // 隐藏聊天回调
     onMessage?: (message: string, type: string) => void; // 消息回调
     onConfigChange?: (config: BytedeskConfig) => void; // 配置变更回调
+    onCenterMaximizeChange?: (maximized: boolean) => void; // 居中放大状态变化回调
     onVisitorInfo?: (uid: string, visitorUid: string) => void; // localStorage 数据回调
   }
 
@@ -364,6 +388,10 @@ declare module 'bytedesk-web/angular' {
     autoPopup?: boolean; // 是否自动弹出
     autoPopupDelay?: number; // 自动弹出延迟时间, 单位: 毫秒
     draggable?: boolean; // 是否可拖动
+    showCenterMaximizeButton?: boolean; // 是否显示当前页面内居中放大按钮，默认 true
+    showMaximizeButton?: boolean; // 是否显示在新标签页打开按钮，默认 false
+    showMinimizeButton?: boolean; // 是否显示最小化按钮，默认 true
+    showCloseButton?: boolean; // 是否显示关闭按钮，默认 true
     locale?: string; // 语言
     inviteConfig?: {
       show?: boolean; // 是否显示邀请
@@ -429,6 +457,9 @@ declare module 'bytedesk-web/angular' {
     window?: {
       width?: number; // 窗口宽度
       height?: number; // 窗口高度
+      centerMaxWidth?: number; // 居中放大后的窗口最大宽度
+      centerMaxHeight?: number; // 居中放大后的窗口最大高度
+      zIndex?: number; // 居中放大时遮罩的层级
     };
     theme?: {
       mode?: 'light' | 'dark' | 'system'; // 主题模式
@@ -440,6 +471,7 @@ declare module 'bytedesk-web/angular' {
     onHideChat?: () => void; // 隐藏聊天回调
     onMessage?: (message: string, type: string) => void; // 消息回调
     onConfigChange?: (config: BytedeskConfig) => void; // 配置变更回调
+    onCenterMaximizeChange?: (maximized: boolean) => void; // 居中放大状态变化回调
     onVisitorInfo?: (uid: string, visitorUid: string) => void; // localStorage 数据回调
   }
 
@@ -480,6 +512,10 @@ declare module 'bytedesk-web/nextjs' {
     autoPopup?: boolean; // 是否自动弹出
     autoPopupDelay?: number; // 自动弹出延迟时间, 单位: 毫秒
     draggable?: boolean; // 是否可拖动
+    showCenterMaximizeButton?: boolean; // 是否显示当前页面内居中放大按钮，默认 true
+    showMaximizeButton?: boolean; // 是否显示在新标签页打开按钮，默认 false
+    showMinimizeButton?: boolean; // 是否显示最小化按钮，默认 true
+    showCloseButton?: boolean; // 是否显示关闭按钮，默认 true
     locale?: string; // 语言
     inviteConfig?: {
       show?: boolean; // 是否显示邀请
@@ -545,6 +581,9 @@ declare module 'bytedesk-web/nextjs' {
     window?: {
       width?: number; // 窗口宽度
       height?: number; // 窗口高度
+      centerMaxWidth?: number; // 居中放大后的窗口最大宽度
+      centerMaxHeight?: number; // 居中放大后的窗口最大高度
+      zIndex?: number; // 居中放大时遮罩的层级
     };
     theme?: {
       mode?: 'light' | 'dark' | 'system'; // 主题模式
@@ -556,6 +595,7 @@ declare module 'bytedesk-web/nextjs' {
     onHideChat?: () => void; // 隐藏聊天回调
     onMessage?: (message: string, type: string) => void; // 消息回调
     onConfigChange?: (config: BytedeskConfig) => void; // 配置变更回调
+    onCenterMaximizeChange?: (maximized: boolean) => void; // 居中放大状态变化回调
     onVisitorInfo?: (uid: string, visitorUid: string) => void; // localStorage 数据回调
   }
 

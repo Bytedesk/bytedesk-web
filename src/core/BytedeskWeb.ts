@@ -33,8 +33,17 @@ import {
   POST_MESSAGE_AUTO_SEND_TEXT,
   POST_MESSAGE_TOGGLE_VIEW_MODE,
   POST_MESSAGE_VIEW_MODE_CHANGED,
+  POST_MESSAGE_HISTORY_BUTTON_SYNC,
+  POST_MESSAGE_WINDOW_CONTROLS_SYNC,
+  POST_MESSAGE_TOGGLE_CENTER_MAXIMIZE,
+  POST_MESSAGE_CENTER_MAXIMIZE_CHANGED,
   URL_PARAM_VIEW_MODE,
   URL_PARAM_TOGGLE_VIEW_MODE_BUTTON,
+  URL_PARAM_HISTORY_BUTTON,
+  URL_PARAM_CENTER_MAXIMIZE_BUTTON,
+  URL_PARAM_MAXIMIZE_BUTTON,
+  URL_PARAM_MINIMIZE_BUTTON,
+  URL_PARAM_CLOSE_BUTTON,
 } from "../utils/constants";
 import type { ButtonConfig, BytedeskConfig } from "../types";
 import { logBizMessageCallbackDebug } from "../utils/bizMessageCallbackDebug";
@@ -42,6 +51,7 @@ import { getLocaleMessages } from "../locales";
 import logger, { setGlobalConfig } from "../utils/logger";
 import { serializeBrowseConfig } from "./browseUrl";
 import { normalizeRoutingTags, ROUTING_TAGS_URL_PARAM } from "./routingTags";
+import { checkEmbedPolicy, embedPolicyKey } from "./embedDomainPolicy";
 
 interface SetConfigOptions {
   replaceChatConfig?: boolean;
@@ -67,6 +77,9 @@ export default class BytedeskWeb {
   private buttonPreviewElement: HTMLElement | null = null;
   private buttonPreviewHideTimer: number | null = null;
   private window: HTMLElement | null = null;
+  private centerMaximizeOverlay: HTMLElement | null = null;
+  private centerMaximizeRestoreStyle: Record<string, string> | null = null;
+  private centerMaximizeAnimation: Animation | null = null;
   private embedNavBar: HTMLElement | null = null;
   private isEmbedMode: boolean = false;
   private embedCurrentUrl: string = "";
@@ -77,10 +90,16 @@ export default class BytedeskWeb {
   private isDragging: boolean = false;
   private isMinimizedBarDragging: boolean = false;
   private dragDidMove: boolean = false;
-  private windowState: "minimized" | "maximized" | "normal" = "normal";
+  // center-maximized：在当前页面内居中放大（不新开 tab），可恢复到原位置与尺寸
+  private windowState: "minimized" | "maximized" | "normal" | "center-maximized" = "normal";
   private loopCount: number = 0;
   private loopTimer: number | null = null;
   private isDestroyed: boolean = false;
+  private allowedEmbedPolicyKey: string | null | undefined;
+  private embedPolicyRevision = 0;
+  private pendingEmbedPolicyKey: string | null | undefined;
+  private embedInitStarted = false;
+  private embedInitFinished = false;
   private isWindowDragging: boolean = false;
   private windowDragState: {
     startScreenX: number;
@@ -139,6 +158,19 @@ export default class BytedeskWeb {
       logger.info("API URL 已设置为:", apiUrl);
     } catch (error) {
       logger.error("设置API URL时出错:", error);
+    }
+  }
+
+  private async authorizeEmbed(config: BytedeskConfig): Promise<boolean> {
+    try {
+      const allowed = await checkEmbedPolicy(config, window.location.hostname);
+      if (!allowed) {
+        logger.error(`访客组件未显示：宿主域名 ${window.location.hostname} 不在嵌入域名白名单中`);
+      }
+      return allowed;
+    } catch (error) {
+      logger.error("访客组件未显示：无法验证嵌入域名白名单", error);
+      return false;
     }
   }
 
@@ -290,6 +322,17 @@ export default class BytedeskWeb {
     if (element?.parentElement) {
       element.parentElement.removeChild(element);
     }
+  }
+
+  /**
+   * 因配置变化/重建而移除当前聊天窗口。
+   * 若窗口正处于“居中放大”，先恢复状态并移除遮罩：旧窗口上的内联定位记录随窗口一起失效，
+   * 否则遮罩会残留在页面上，且新窗口会被误判为仍在放大态。
+   */
+  private detachChatWindowForRebuild() {
+    this.exitCenterMaximizeForTeardown();
+    this.detachElement(this.window);
+    this.window = null;
   }
 
   private clearResizeSubscriptions() {
@@ -597,8 +640,237 @@ export default class BytedeskWeb {
     this.config.onShowChat?.();
   }
 
+  private isCenterMaximized(): boolean {
+    return this.windowState === "center-maximized";
+  }
+
+  /**
+   * “居中放大”时的目标尺寸：默认撑满视口并四周留白，可由 window.centerMaxWidth / centerMaxHeight 限制。
+   */
+  private getCenterMaximizedSize(): { width: number; height: number } {
+    const viewportWidth = window.innerWidth;
+    const viewportHeight = window.innerHeight;
+    const isMobile = viewportWidth <= 768;
+    const horizontalGap = isMobile ? 0 : Math.max(16, Math.round(viewportWidth * 0.04));
+    const verticalGap = isMobile ? 0 : Math.max(16, Math.round(viewportHeight * 0.05));
+    const maxWidth = Math.max(0, viewportWidth - horizontalGap * 2);
+    const maxHeight = Math.max(0, viewportHeight - verticalGap * 2);
+
+    return {
+      width: Math.floor(Math.min(this.config.window?.centerMaxWidth || maxWidth, maxWidth)),
+      height: Math.floor(Math.min(this.config.window?.centerMaxHeight || maxHeight, maxHeight)),
+    };
+  }
+
+  private applyCenterMaximizedLayout() {
+    if (!this.window) {
+      return;
+    }
+
+    const isMobile = window.innerWidth <= 768;
+    const { width, height } = this.getCenterMaximizedSize();
+    const left = Math.max(0, Math.round((window.innerWidth - width) / 2));
+    const top = Math.max(0, Math.round((window.innerHeight - height) / 2));
+
+    Object.assign(this.window.style, {
+      left: `${left}px`,
+      top: `${top}px`,
+      right: "auto",
+      bottom: "auto",
+      width: `${width}px`,
+      height: `${height}px`,
+      minHeight: isMobile ? `${height}px` : "0",
+      borderRadius: isMobile ? "0" : "16px",
+      zIndex: `${this.getCenterMaximizeZIndex() + 1}`,
+    });
+  }
+
+  private getCenterMaximizeZIndex(): number {
+    const base = Number(this.config.window?.zIndex);
+    return Number.isFinite(base) && base > 0 ? base : 10002;
+  }
+
+  private animateCenterMaximizeTransition(win: HTMLElement, apply: () => void) {
+    const reduceMotion =
+      this.config.animation?.enabled === false ||
+      (typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const from = win.getBoundingClientRect();
+    this.cancelCenterMaximizeAnimation();
+    const transition = win.style.transition;
+    win.style.transition = "none";
+    apply();
+    const to = win.getBoundingClientRect();
+    win.style.transition = transition;
+
+    if (reduceMotion || !from.width || !from.height || !to.width || !to.height ||
+        typeof win.animate !== "function") {
+      return;
+    }
+
+    const animation = win.animate([
+      {
+        transformOrigin: "top left",
+        transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`,
+      },
+      { transformOrigin: "top left", transform: "none" },
+    ], {
+      duration: this.config.animation?.duration ?? 300,
+      easing: this.config.animation?.type || "ease",
+    });
+    this.centerMaximizeAnimation = animation;
+    animation.onfinish = () => {
+      if (this.centerMaximizeAnimation === animation) {
+        this.centerMaximizeAnimation = null;
+      }
+    };
+  }
+
+  private cancelCenterMaximizeAnimation() {
+    this.centerMaximizeAnimation?.cancel();
+    this.centerMaximizeAnimation = null;
+  }
+
+  private createCenterMaximizeOverlay() {
+    if (this.centerMaximizeOverlay) {
+      return this.centerMaximizeOverlay;
+    }
+
+    const overlay = document.createElement("div");
+    overlay.setAttribute("data-bytedesk-center-maximize-overlay", "true");
+    overlay.setAttribute("aria-hidden", "true");
+    const reduceMotion =
+      this.config.animation?.enabled === false ||
+      (typeof window.matchMedia === "function" &&
+        window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+    overlay.style.cssText = `
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.45);
+      z-index: ${this.getCenterMaximizeZIndex()};
+      opacity: 0;
+      transition: ${reduceMotion ? "none" : `opacity ${this.config.animation?.duration ?? 300}ms ${this.config.animation?.type || "ease"}`};
+    `;
+    // 点击遮罩空白处恢复原尺寸（不关闭会话）
+    overlay.addEventListener("click", () => this.toggleCenterMaximize());
+    this.centerMaximizeOverlay = overlay;
+    return overlay;
+  }
+
+  private showCenterMaximizeOverlay() {
+    const overlay = this.createCenterMaximizeOverlay();
+    if (!overlay.parentElement) {
+      document.body.appendChild(overlay);
+    }
+    window.requestAnimationFrame(() => {
+      overlay.style.opacity = "1";
+    });
+  }
+
+  private removeCenterMaximizeOverlay() {
+    if (this.centerMaximizeOverlay?.parentElement) {
+      this.centerMaximizeOverlay.parentElement.removeChild(this.centerMaximizeOverlay);
+    }
+    this.centerMaximizeOverlay = null;
+  }
+
+  /**
+   * 在当前宿主页面内切换“居中放大”：
+   * - 放大：复用同一个聊天窗口与 iframe（不新开浏览器 tab、不重载页面），居中放大并铺一层半透明遮罩
+   * - 恢复：还原到放大前的位置与尺寸（含用户拖动后的位置）
+   * 仅弹窗（floating）模式生效；内联停靠面板本身占据页面右侧，不适用。
+   */
+  toggleCenterMaximize() {
+    if (this.isDestroyed || !this.window) {
+      return;
+    }
+
+    if (this.isInlineMode()) {
+      logger.warn("toggleCenterMaximize 仅支持弹窗（floating）模式");
+      return;
+    }
+
+    if (this.windowState === "minimized") {
+      this.restoreMinimizedWindow();
+    }
+
+    const win = this.window as HTMLElement;
+    const nextMaximized = !this.isCenterMaximized();
+
+    if (nextMaximized) {
+      // 记录放大前的内联定位，恢复时原样写回；窗口若被重建（setConfig tabsConfig 等）则记录失效。
+      // 使用标准 CSS 属性名（kebab-case）：getPropertyValue/setProperty 对其做不区分大小写匹配，跨浏览器可靠
+      const restoreKeys = [
+        "left", "top", "right", "bottom", "width", "height", "border-radius", "z-index",
+      ];
+      this.centerMaximizeRestoreStyle = restoreKeys.reduce<Record<string, string>>((acc, key) => {
+        acc[key] = win.style.getPropertyValue(key);
+        return acc;
+      }, {});
+
+      this.windowState = "center-maximized";
+      this.animateCenterMaximizeTransition(win, () => this.applyCenterMaximizedLayout());
+      this.showCenterMaximizeOverlay();
+      this.bringWindowToFrontOfCenterOverlay(win);
+    } else {
+      this.windowState = "normal";
+      this.animateCenterMaximizeTransition(win, () => this.restoreWindowFromCenterMaximized(win));
+      this.removeCenterMaximizeOverlay();
+    }
+
+    this.syncIframeCenterMaximizeState(nextMaximized);
+    this.config.onCenterMaximizeChange?.(nextMaximized);
+    logger.info(`toggleCenterMaximize: ${nextMaximized ? "居中放大" : "恢复原尺寸"}`);
+  }
+
+  private bringWindowToFrontOfCenterOverlay(win: HTMLElement) {
+    // applyCenterMaximizedLayout 已写入 z-index（遮罩 + 1），此处仅确保窗口位于遮罩之上
+    win.style.zIndex = `${this.getCenterMaximizeZIndex() + 1}`;
+  }
+
+  private restoreWindowFromCenterMaximized(win: HTMLElement) {
+    this.cancelCenterMaximizeAnimation();
+    const restore = this.centerMaximizeRestoreStyle;
+    this.centerMaximizeRestoreStyle = null;
+
+    if (restore && this.window === win) {
+      // setProperty 支持动态属性名；空字符串表示移除该内联声明
+      Object.entries(restore).forEach(([key, value]) => {
+        if (value) {
+          win.style.setProperty(key, value);
+        } else {
+          win.style.removeProperty(key);
+        }
+      });
+      // 放大时写入的 min-height 需清除，否则恢复后窗口高度被撑开
+      win.style.minHeight = "";
+      return;
+    }
+
+    // 兜底：没有可还原的记录时按当前配置重新布局
+    this.updateChatWindowLayout();
+  }
+
+  /**
+   * 窗口被销毁/重建前调用：若仍处于居中放大，先还原窗口状态与遮罩，避免遮罩残留。
+   */
+  private exitCenterMaximizeForTeardown() {
+    this.cancelCenterMaximizeAnimation();
+    if (!this.isCenterMaximized()) {
+      return;
+    }
+    this.windowState = "normal";
+    this.centerMaximizeRestoreStyle = null;
+    this.removeCenterMaximizeOverlay();
+  }
+
   private updateChatWindowLayout() {
     if (!this.window) {
+      return;
+    }
+
+    if (this.isCenterMaximized()) {
+      this.applyCenterMaximizedLayout();
       return;
     }
 
@@ -728,7 +1000,18 @@ export default class BytedeskWeb {
    * 需统一为绝对地址再比较。
    */
   private isSameChatUrl(current: string, next: string): boolean {
-    const viewOnlyParams = new Set([URL_PARAM_VIEW_MODE, "draggable"]);
+    // historyButton 与 viewMode/draggable 同属“仅影响展示”的参数：运行时切换已通过
+    // postMessage(HISTORY_BUTTON_SYNC) 原地同步到 iframe，因此该参数变化不应触发重载。
+    // centerMaximizeButton / maximizeButton / minimizeButton / closeButton 同理（WINDOW_CONTROLS_SYNC）
+    const viewOnlyParams = new Set([
+      URL_PARAM_VIEW_MODE,
+      "draggable",
+      URL_PARAM_HISTORY_BUTTON,
+      URL_PARAM_CENTER_MAXIMIZE_BUTTON,
+      URL_PARAM_MAXIMIZE_BUTTON,
+      URL_PARAM_MINIMIZE_BUTTON,
+      URL_PARAM_CLOSE_BUTTON,
+    ]);
     const normalize = (value: string): string | null => {
       try {
         const url = new URL(value, window.location.href);
@@ -761,8 +1044,50 @@ export default class BytedeskWeb {
   }
 
   public setConfig(nextConfig: Partial<BytedeskConfig>, options?: SetConfigOptions) {
+    const candidate = this.mergeConfig(nextConfig, options);
+    const key = embedPolicyKey(candidate);
+    let restartInit = false;
+    if (this.pendingEmbedPolicyKey !== undefined && key !== this.pendingEmbedPolicyKey &&
+        (Object.prototype.hasOwnProperty.call(nextConfig, "chatConfig") ||
+         Object.prototype.hasOwnProperty.call(nextConfig, "apiUrl"))) {
+      ++this.embedPolicyRevision;
+      this.pendingEmbedPolicyKey = undefined;
+      restartInit = this.embedInitStarted && !this.embedInitFinished;
+    }
+    if (this.embedInitStarted && key !== this.allowedEmbedPolicyKey && key !== embedPolicyKey(this.config)) {
+      const revision = ++this.embedPolicyRevision;
+      this.pendingEmbedPolicyKey = key;
+      void this.authorizeEmbed(candidate).then((allowed) => {
+        if (revision !== this.embedPolicyRevision) return;
+        this.pendingEmbedPolicyKey = undefined;
+        if (allowed && !this.isDestroyed) {
+          this.allowedEmbedPolicyKey = key;
+          this.setConfig(nextConfig, options);
+          if (!this.embedInitFinished) void this.init();
+        } else if (!this.isDestroyed && this.embedInitStarted && !this.embedInitFinished) {
+          void this.init();
+        }
+      });
+      return;
+    }
     const previousConfig = this.config;
     this.config = this.mergeConfig(nextConfig, options);
+    if (restartInit) void this.init();
+
+    // 历史会话按钮显隐：原地同步到已打开的聊天窗口（不重载 iframe，保留草稿与消息）。
+    // 必须在任何可能 return 的分支之前执行，确保与显示模式切换并发时也能送达
+    if (Object.prototype.hasOwnProperty.call(nextConfig, "showHistoryButton")) {
+      this.syncHistoryButtonToIframe(this.config.showHistoryButton === true);
+    }
+
+    // ChatHeader 窗口控制按钮（居中放大/最大化/最小化/关闭）显隐：同样原地同步到已打开的聊天窗口，不重载 iframe。
+    // 若居中放大按钮被隐藏而窗口正处于居中放大，则先恢复原尺寸，避免用户无法退出放大态
+    if (this.hasWindowControlUpdate(nextConfig)) {
+      if (this.isCenterMaximized() && !this.getWindowControlVisibility().centerMaximizeButton) {
+        this.toggleCenterMaximize();
+      }
+      this.syncWindowControlsToIframe();
+    }
 
     const nextAction = this.getPrimaryActionFromConfig(nextConfig);
     const hasExplicitChatPath = Object.prototype.hasOwnProperty.call(nextConfig, "chatPath");
@@ -796,9 +1121,10 @@ export default class BytedeskWeb {
     }
 
     if (this.window && this.isElementAttached(this.window) && nextConfig.tabsConfig && !viewModeChanged) {
+      // 窗口即将被重建：先退出居中放大并移除遮罩，避免旧窗口的内联定位记录与遮罩残留
+      this.exitCenterMaximizeForTeardown();
       const wasVisible = this.window.style.display !== "none";
-      this.detachElement(this.window);
-      this.window = null;
+      this.detachChatWindowForRebuild();
       if (wasVisible) {
         this.createChatWindow();
         const recreatedWindow = this.window as HTMLElement | null;
@@ -809,6 +1135,13 @@ export default class BytedeskWeb {
     }
 
     if (viewModeChanged && this.window && this.isElementAttached(this.window)) {
+      // 居中放大是弹窗模式的临时布局：切换显示模式前先恢复原位置/尺寸并移除遮罩
+      if (this.isCenterMaximized()) {
+        this.restoreWindowFromCenterMaximized(this.window);
+        this.windowState = "normal";
+        this.removeCenterMaximizeOverlay();
+        this.syncIframeCenterMaximizeState(false);
+      }
       // 注意：此时 this.config.mode 已经是新值，需把切换前的模式显式传给 setViewMode，
       // 否则其“已是目标模式则早退”的守卫会误判为无需切换
       const previousMode: "floating" | "inline" = previousConfig.mode === "inline" ? "inline" : "floating";
@@ -1284,17 +1617,25 @@ export default class BytedeskWeb {
       return;
     }
 
+    this.embedInitStarted = true;
+    const key = embedPolicyKey(this.config);
+    const revision = this.embedPolicyRevision;
+    const allowed = await this.authorizeEmbed(this.config);
+    if (!allowed || this.isDestroyed || revision !== this.embedPolicyRevision ||
+        key !== embedPolicyKey(this.config)) return;
+    this.allowedEmbedPolicyKey = key;
+
     // 只有在按钮显示时才自动请求 browse / 未读数等接口
     const shouldAutoRequest = this.hasVisibleButtons();
 
     // 初始化访客信息
     await this._initVisitor();
-    if (this.isDestroyed) return;
+    if (this.isDestroyed || revision !== this.embedPolicyRevision) return;
 
     // 发送浏览记录 - 在访客初始化完成后执行（仅按钮显示时自动发送）
     if (shouldAutoRequest) {
       await this._browseVisitor();
-      if (this.isDestroyed) return;
+      if (this.isDestroyed || revision !== this.embedPolicyRevision) return;
     } else {
       logger.debug("buttonConfig.show=false，跳过自动发送浏览记录");
     }
@@ -1317,6 +1658,7 @@ export default class BytedeskWeb {
     this.setupMessageListener();
     this.setupResizeListener();
     if (this.isDestroyed) return;
+    this.embedInitFinished = true;
     // 初始化文档反馈功能 - 立即初始化并设置备用触发
     if (this.config.feedbackConfig?.enabled) {
       if (this.config.isDebug) {
@@ -2930,6 +3272,77 @@ export default class BytedeskWeb {
     return enabledTabs[0] || "messages";
   }
 
+  /**
+   * ChatHeader 窗口控制按钮的最终可见性。
+   * - 新标签页最大化默认隐藏，其余按钮默认显示，支持运行时通过 setConfig 原地同步
+   * - 内联（嵌入页面右侧/宿主容器）为停靠面板：仅隐藏不适用的“居中放大”按钮；
+   *   最小化/关闭保持旧行为，“最大化（新标签页打开）”可从停靠面板跳出到独立页面
+   */
+  private getWindowControlVisibility() {
+    const inline = this.isInlineMode();
+
+    return {
+      centerMaximizeButton: !inline && this.config.showCenterMaximizeButton !== false,
+      maximizeButton: this.config.showMaximizeButton === true,
+      minimizeButton: this.config.showMinimizeButton !== false,
+      closeButton: this.config.showCloseButton !== false,
+    };
+  }
+
+  private hasWindowControlUpdate(nextConfig: Partial<BytedeskConfig>): boolean {
+    return (
+      Object.prototype.hasOwnProperty.call(nextConfig, "showCenterMaximizeButton") ||
+      Object.prototype.hasOwnProperty.call(nextConfig, "showMaximizeButton") ||
+      Object.prototype.hasOwnProperty.call(nextConfig, "showMinimizeButton") ||
+      Object.prototype.hasOwnProperty.call(nextConfig, "showCloseButton")
+    );
+  }
+
+  /**
+   * 向 iframe 发送一条消息，targetOrigin 由 iframe 实际地址派生（同 syncHistoryButtonToIframe）。
+   * iframe 未就绪/地址不可解析时退回 "*"，由 visitor 侧校验 event.source。
+   */
+  private postMessageToIframe(message: Record<string, unknown>) {
+    const iframe = this.window?.querySelector("iframe") as HTMLIFrameElement | null;
+    const contentWindow = iframe?.contentWindow;
+    if (!contentWindow) {
+      return;
+    }
+
+    let targetOrigin = "*";
+    try {
+      const resolved = new URL(iframe.src, window.location.href);
+      if (resolved.protocol === "http:" || resolved.protocol === "https:") {
+        targetOrigin = resolved.origin;
+      }
+    } catch {
+      // iframe.src 不可解析时退回 "*"，由 visitor 侧校验消息来源
+    }
+
+    try {
+      contentWindow.postMessage(message, targetOrigin);
+    } catch {
+      // 跨域或窗口已销毁时忽略：URL 参数已作为初始值兜底
+    }
+  }
+
+  /**
+   * 原地同步 ChatHeader 窗口控制按钮显隐（不重载 iframe，保留草稿与消息）。
+   */
+  private syncWindowControlsToIframe() {
+    this.postMessageToIframe({
+      type: POST_MESSAGE_WINDOW_CONTROLS_SYNC,
+      ...this.getWindowControlVisibility(),
+    });
+  }
+
+  /**
+   * 原地同步“居中放大”状态到 iframe（不重载）：visitor 据此切换按钮图标（放大 <-> 恢复）。
+   */
+  private syncIframeCenterMaximizeState(maximized: boolean) {
+    this.postMessageToIframe({ type: POST_MESSAGE_CENTER_MAXIMIZE_CHANGED, maximized });
+  }
+
   private generateChatUrl(
     // preload: boolean = false,
     tab: string = ""
@@ -3034,6 +3447,20 @@ export default class BytedeskWeb {
     const showToggleViewModeButton = this.config.showToggleViewModeButton === true;
     params.append(URL_PARAM_TOGGLE_VIEW_MODE_BUTTON, showToggleViewModeButton ? "1" : "0");
 
+    // 传递“历史会话”按钮可见性到 iframe（默认隐藏，显式 true 显示）。
+    // 仅作为 iframe 首次加载的初始值；运行时切换通过 postMessage 原地同步，不依赖此参数刷新
+    const showHistoryButton = this.config.showHistoryButton === true;
+    params.append(URL_PARAM_HISTORY_BUTTON, showHistoryButton ? "1" : "0");
+
+    // ChatHeader 窗口控制按钮显隐，仅作为 iframe 首次加载的初始值；
+    // 运行时切换通过 postMessage(WINDOW_CONTROLS_SYNC) 原地同步，不依赖此参数刷新。
+    // 内联停靠面板仅隐藏不适用的居中放大按钮；其他按钮继续遵循各自的配置开关。
+    const windowControlVisibility = this.getWindowControlVisibility();
+    params.append(URL_PARAM_CENTER_MAXIMIZE_BUTTON, windowControlVisibility.centerMaximizeButton ? "1" : "0");
+    params.append(URL_PARAM_MAXIMIZE_BUTTON, windowControlVisibility.maximizeButton ? "1" : "0");
+    params.append(URL_PARAM_MINIMIZE_BUTTON, windowControlVisibility.minimizeButton ? "1" : "0");
+    params.append(URL_PARAM_CLOSE_BUTTON, windowControlVisibility.closeButton ? "1" : "0");
+
     // if (preload) {
     //   params.append("preload", "1");
     // }
@@ -3120,6 +3547,9 @@ export default class BytedeskWeb {
         case POST_MESSAGE_MINIMIZE_WINDOW:
           this.minimizeWindow();
           break;
+        case POST_MESSAGE_TOGGLE_CENTER_MAXIMIZE:
+          this.toggleCenterMaximize();
+          break;
         case POST_MESSAGE_RECEIVE_MESSAGE:
           logger.debug("RECEIVE_MESSAGE");
           break;
@@ -3202,11 +3632,43 @@ export default class BytedeskWeb {
     this.config.onVisitorInfo?.(uid, visitorUid);
   }
 
-  // 向 iframe 发送消息
+  /**
+   * 向 iframe 发送消息
+   */
   sendMessageToIframe(message: any) {
     const iframe = this.window?.querySelector("iframe");
     if (iframe && iframe.contentWindow) {
       iframe.contentWindow.postMessage(message, "*");
+    }
+  }
+
+  /**
+   * 原地同步“历史会话”按钮显隐（不重载 iframe）。
+   * - 使用 iframe 实际地址派生的 targetOrigin，避免将消息广播到任意 origin；
+   *   iframe 尚未加载（about:blank）或地址不可解析时退回 "*"，由 visitor 侧校验 event.source。
+   * - iframe 未就绪时本次消息丢失可接受：iframe 随后创建/重建时 URL 参数已携带最新初始值。
+   */
+  private syncHistoryButtonToIframe(visible: boolean) {
+    const iframe = this.window?.querySelector("iframe") as HTMLIFrameElement | null;
+    const contentWindow = iframe?.contentWindow;
+    if (!contentWindow) {
+      return;
+    }
+
+    let targetOrigin = "*";
+    try {
+      const resolved = new URL(iframe.src, window.location.href);
+      if (resolved.protocol === "http:" || resolved.protocol === "https:") {
+        targetOrigin = resolved.origin;
+      }
+    } catch {
+      // iframe.src 不可解析时退回 "*"，由 visitor 侧校验消息来源
+    }
+
+    try {
+      contentWindow.postMessage({ type: POST_MESSAGE_HISTORY_BUTTON_SYNC, visible }, targetOrigin);
+    } catch {
+      // 跨域或窗口已销毁时忽略：URL 参数已作为初始值兜底
     }
   }
 
@@ -3217,14 +3679,34 @@ export default class BytedeskWeb {
   }
 
   showChat(config?: Partial<BytedeskConfig>) {
+    const candidate = config ? this.mergeConfig(config) : this.config;
+    const key = embedPolicyKey(candidate);
+    const targetChanged = key !== embedPolicyKey(this.config);
+    if (this.pendingEmbedPolicyKey !== undefined && key !== this.pendingEmbedPolicyKey) {
+      ++this.embedPolicyRevision;
+      this.pendingEmbedPolicyKey = undefined;
+    }
+    if (key !== this.allowedEmbedPolicyKey) {
+      const revision = targetChanged ? ++this.embedPolicyRevision : this.embedPolicyRevision;
+      this.pendingEmbedPolicyKey = key;
+      void this.authorizeEmbed(candidate).then((allowed) => {
+        if (revision !== this.embedPolicyRevision) return;
+        this.pendingEmbedPolicyKey = undefined;
+        if (allowed && !this.isDestroyed) {
+          this.allowedEmbedPolicyKey = key;
+          this.showChat(config);
+          if (targetChanged && this.embedInitStarted && !this.embedInitFinished) void this.init();
+        }
+      });
+      return;
+    }
     if (this.isInlineMode()) {
       this.removeMinimizedBar();
 
       if (config) {
         this.config = this.mergeConfig(config);
         if (this.window) {
-          this.detachElement(this.window);
-          this.window = null;
+          this.detachChatWindowForRebuild();
         }
       }
 
@@ -3261,8 +3743,7 @@ export default class BytedeskWeb {
 
       // 如果修改了配置并且窗口已经创建，需要销毁重建
       if (this.window) {
-        this.detachElement(this.window);
-        this.window = null;
+        this.detachChatWindowForRebuild();
       }
     }
     //
@@ -3318,6 +3799,7 @@ export default class BytedeskWeb {
 
   hideChat(options?: { preserveFloatingUiHidden?: boolean }) {
     if (this.window) {
+      this.cancelCenterMaximizeAnimation();
       if (this.isInlineMode()) {
         this.window.style.display = "none";
         this.restoreInlineFixedRightBodySpacing();
@@ -3325,6 +3807,14 @@ export default class BytedeskWeb {
         this.hideEmbedNavBar();
         this.config.onHideChat?.();
         return;
+      }
+
+      // 关闭窗口：若处于居中放大，恢复原位置/尺寸并移除遮罩，下次打开回到普通弹窗
+      if (this.isCenterMaximized()) {
+        this.restoreWindowFromCenterMaximized(this.window);
+        this.windowState = "normal";
+        this.removeCenterMaximizeOverlay();
+        this.syncIframeCenterMaximizeState(false);
       }
 
       const isMobile = window.innerWidth <= 768;
@@ -3396,6 +3886,17 @@ export default class BytedeskWeb {
    * @param title - 导航栏自定义标题，未传时兜底显示网址
    */
   showEmbed(url: string, title?: string) {
+    if (embedPolicyKey(this.config) !== this.allowedEmbedPolicyKey) {
+      const key = embedPolicyKey(this.config);
+      const revision = this.embedPolicyRevision;
+      void this.authorizeEmbed(this.config).then((allowed) => {
+        if (allowed && !this.isDestroyed && revision === this.embedPolicyRevision && key === embedPolicyKey(this.config)) {
+          this.allowedEmbedPolicyKey = key;
+          this.showEmbed(url, title);
+        }
+      });
+      return;
+    }
     if (this.isInlineMode()) {
       logger.warn("showEmbed is not supported in inline mode");
       return;
@@ -3522,6 +4023,17 @@ export default class BytedeskWeb {
       logger.warn("BytedeskWeb 已销毁，跳过切换显示模式");
       return;
     }
+    if (embedPolicyKey(this.config) !== this.allowedEmbedPolicyKey) {
+      const key = embedPolicyKey(this.config);
+      const revision = this.embedPolicyRevision;
+      void this.authorizeEmbed(this.config).then((allowed) => {
+        if (allowed && !this.isDestroyed && revision === this.embedPolicyRevision && key === embedPolicyKey(this.config)) {
+          this.allowedEmbedPolicyKey = key;
+          this.setViewMode(nextMode, previous);
+        }
+      });
+      return;
+    }
     // 调用方已提前更新 config.mode 时（如 setConfig），以显式传入的切换前状态为准
     const currentMode: "floating" | "inline" = previous?.mode ?? (this.isInlineMode() ? "inline" : "floating");
     const currentInlineConfig = previous ? previous.inlineConfig : this.config.inlineConfig;
@@ -3565,7 +4077,15 @@ export default class BytedeskWeb {
     }
 
     const fromRect = win.getBoundingClientRect();
+    this.cancelCenterMaximizeAnimation();
     const wasVisible = this.isVisible;
+    // 切到内联停靠面板前，先退出居中放大（恢复原位置/尺寸并移除遮罩），避免遮罩残留与状态错乱
+    if (this.isCenterMaximized() && nextMode === "inline") {
+      this.restoreWindowFromCenterMaximized(win);
+      this.windowState = "normal";
+      this.removeCenterMaximizeOverlay();
+      this.syncIframeCenterMaximizeState(false);
+    }
     // 布局切换期间关闭窗口自身的 transition，避免残留的 transition: all 产生拖影
     win.style.transition = "none";
 
@@ -3609,6 +4129,7 @@ export default class BytedeskWeb {
 
     // 5. 同步 iframe 内部的模式感知（不重载）
     this.syncIframeViewMode(nextMode);
+    this.syncWindowControlsToIframe();
 
     // 6. 位移动画
     this.animateWindowTransition(fromRect, win);
@@ -3758,8 +4279,7 @@ export default class BytedeskWeb {
     this.teardownFloatingUi();
 
     if (this.window) {
-      this.detachElement(this.window);
-      this.window = null;
+      this.detachChatWindowForRebuild();
     }
     this.embedNavBar = null;
     this.isEmbedMode = false;
@@ -3800,23 +4320,33 @@ export default class BytedeskWeb {
 
   private minimizeWindow() {
     if (this.window) {
+      // 居中放大态下点击最小化：先恢复原尺寸并移除遮罩，再进入最小化
+      if (this.isCenterMaximized()) {
+        this.restoreWindowFromCenterMaximized(this.window);
+        this.removeCenterMaximizeOverlay();
+        this.syncIframeCenterMaximizeState(false);
+      }
       this.windowState = "minimized";
       this.hideChat({ preserveFloatingUiHidden: true });
       this.showMinimizedBar();
     }
   }
 
+  /**
+   * “最大化”（ChatHeader 右上角按钮）：在新浏览器 tab 中打开聊天页面。
+   * 默认隐藏，可通过 showMaximizeButton: true 显示；在不离开当前页面的前提下放大请使用
+   * “居中放大”按钮（showCenterMaximizeButton，默认显示）。
+   */
   private toggleMaximize() {
     if (!this.window) return;
 
-    // 直接大小新的网页
-    window.open(this.generateChatUrl(), "_blank");
+    // 直接打开新的网页
+    window.open(this.generateChatUrl(), "_blank", "noopener,noreferrer");
+  }
 
-    // const isMobile = window.innerWidth <= 768;
-    // if (isMobile) return;
-
-    // this.windowState = this.windowState === 'maximized' ? 'normal' : 'maximized';
-    // this.setupResizeListener();
+  /** 当前是否处于“居中放大”状态（宿主可读取，用于同步自身 UI） */
+  isCenterMaximizedState(): boolean {
+    return this.isCenterMaximized();
   }
 
   private handleWindowDragStart(screenX: number, screenY: number) {
@@ -3824,6 +4354,9 @@ export default class BytedeskWeb {
 
     const isMobile = window.innerWidth <= 768;
     if (isMobile) return;
+
+    // 居中放大为模态布局（居中 + 遮罩），不支持拖动窗口
+    if (this.isCenterMaximized()) return;
 
     // 内联模式（fixed-right 停靠面板 / 宿主容器内嵌）不支持拖动窗口：
     // fixed-right 面板高度依赖 top+bottom 双向约束（height: auto），
@@ -3928,6 +4461,9 @@ export default class BytedeskWeb {
     // 清理嵌入导航栏引用
     this.embedNavBar = null;
     this.isEmbedMode = false;
+
+    // 清理“居中放大”遮罩与状态
+    this.exitCenterMaximizeForTeardown();
 
     // 移除聊天窗口
     if (this.window) {
