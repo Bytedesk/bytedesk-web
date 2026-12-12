@@ -183,7 +183,7 @@ export interface BytedeskConfig {
     showBubble?: boolean; // inline 模式是否保留浮动气泡
     mode?: 'container' | 'fixed-right'; // inline 容器模式：宿主容器/SDK 自动固定在页面右侧
     width?: number; // fixed-right 模式宽度
-    zIndex?: number; // fixed-right 模式层级
+    zIndex?: number; // fixed-right 模式层级，默认 10000（与弹窗一致）
     offsetTop?: number; // fixed-right 模式顶部偏移（避开站点 header）
     offsetBottom?: number; // fixed-right 模式底部偏移（避开站点 footer）
   };

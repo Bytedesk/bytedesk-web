@@ -893,7 +893,7 @@ export default class BytedeskWeb {
           boxSizing: "border-box",
           paddingTop: "",
           paddingBottom: "",
-          zIndex: `${this.config.inlineConfig?.zIndex || 1000}`,
+          zIndex: `${this.config.inlineConfig?.zIndex || 10000}`,
         });
         return;
       }
@@ -966,7 +966,6 @@ export default class BytedeskWeb {
       boxSizing: "border-box",
       paddingTop: "",
       paddingBottom: "",
-      // 从内联（zIndex 默认 1000）原地切回弹窗时，避免层级残留导致被宿主元素遮挡
       zIndex: "10000",
     });
   }
@@ -2927,7 +2926,7 @@ export default class BytedeskWeb {
           box-sizing: border-box;
           border-radius: 0;
           box-shadow: -8px 0 24px rgba(15, 23, 42, 0.08);
-          z-index: ${this.config.inlineConfig?.zIndex || 1000};
+          z-index: ${this.config.inlineConfig?.zIndex || 10000};
         `;
       } else {
         this.window.style.cssText = `

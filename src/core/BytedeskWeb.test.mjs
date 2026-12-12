@@ -785,6 +785,41 @@ test('applyViewMode switches inline -> floating in place and restores body spaci
   h.cleanup();
 });
 
+test('fixed-right navigation stays above the host fixed header when switching modes', async () => {
+  const h = await createViewModeHarness();
+  try {
+    h.instance.applyViewMode('inline');
+    assert.ok(Number(h.windowElement.style.zIndex) > 1030, 'panel must be above the Bootstrap fixed header');
+    h.instance.applyViewMode('floating');
+    assert.equal(h.instance.config.mode, 'floating');
+    assert.equal(h.iframe.srcAssignments, 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('fixed-right creation and layout updates preserve explicit stacking configuration', async () => {
+  for (const zIndex of [undefined, 12000]) {
+    const h = await createViewModeHarness({
+      mode: 'inline',
+      inlineConfig: { mode: 'fixed-right', zIndex },
+    });
+    try {
+      h.instance.window = null;
+      h.instance.createEmbedNavBar = () => ({ style: {} });
+      h.instance.createChatWindow();
+      const css = h.instance.window.style.cssText;
+      const initialZIndex = Number(css.match(/z-index:\s*(\d+)/)?.[1]);
+      assert.ok(initialZIndex > 1030, 'new panel must be above the Bootstrap fixed header');
+      if (zIndex !== undefined) assert.equal(initialZIndex, zIndex);
+      h.instance.updateChatWindowLayout();
+      assert.equal(Number(h.instance.window.style.zIndex), initialZIndex);
+    } finally {
+      h.cleanup();
+    }
+  }
+});
+
 test('applyViewMode is a no-op when already in the requested mode', async () => {
   const h = await createViewModeHarness({ mode: 'floating' });
   const calls = [];

@@ -1,4 +1,5 @@
 import type { BytedeskConfig } from "../types";
+import logger from "../utils/logger";
 
 export function embedPolicyKey(config: BytedeskConfig): string | null {
   const chat = config.chatConfig;
@@ -38,12 +39,31 @@ export async function checkEmbedPolicy(config: BytedeskConfig, hostname: string)
   if (chat.draft) url.searchParams.set("draft", "true");
   if (chat.settingsUid) url.searchParams.set("settingsUid", chat.settingsUid);
   const response = await fetch(url.toString());
+  if (!response.ok && response.status !== 404) {
+    throw new Error(`Embed settings request failed: ${response.status}`);
+  }
+  let policy: unknown = await response.json();
+  if (policy && typeof policy === "object" && "code" in policy && policy.code === 404 &&
+      "message" in policy && typeof policy.message === "string" &&
+      /^No static resource visitor\/api\/v1\/embed-settings(?:[ .]|$)/.test(policy.message)) {
+    logger.warn("服务端尚未提供 embed-settings 接口，嵌入域名白名单按默认关闭处理；启用前请升级服务端");
+    return true;
+  }
   if (!response.ok) throw new Error(`Embed settings request failed: ${response.status}`);
-  const policy: unknown = await response.json();
-  if (!policy || typeof policy !== "object" || !("enabled" in policy) ||
-      typeof policy.enabled !== "boolean" || !("domains" in policy) ||
+  if (policy && typeof policy === "object" && "code" in policy) {
+    if (policy.code !== 200 || !("data" in policy)) {
+      throw new Error("Invalid embed settings response");
+    }
+    policy = policy.data;
+  }
+  if (!policy || typeof policy !== "object" || Array.isArray(policy)) {
+    throw new Error("Invalid embed settings response");
+  }
+  const enabled = "enabled" in policy ? policy.enabled : undefined;
+  if (enabled === false || enabled == null) return true;
+  if (enabled !== true || !("domains" in policy) ||
       (policy.domains !== null && typeof policy.domains !== "string")) {
     throw new Error("Invalid embed settings response");
   }
-  return !policy.enabled || matchesEmbedDomain(hostname, policy.domains || "");
+  return matchesEmbedDomain(hostname, policy.domains || "");
 }
